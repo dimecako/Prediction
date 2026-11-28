@@ -277,6 +277,7 @@ public static class DailyTicketSelector
         picks.OrderByDescending(p => p.HistoricalLower)
             .ThenByDescending(p => p.HistoricalAccuracy)
             .ThenByDescending(p => p.HistoricalSample)
+            .ThenByDescending(p => p.CombinedConfidence)
             .ThenByDescending(p => p.Agreement)
             .ThenByDescending(p => p.MatchingVotes)
             .ThenBy(p => p.Odds)

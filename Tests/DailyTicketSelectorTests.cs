@@ -149,6 +149,18 @@ public sealed class DailyTicketSelectorTests
     }
 
     [Fact]
+    public void RankingUsesCombinedConfidenceWhenHistoricalEvidenceIsEqual()
+    {
+        var lowerConfidence = Fixture(1, .70);
+        var higherConfidence = Fixture(2, .90);
+        var result = DailyTicketSelector.Build([lowerConfidence, higherConfidence],
+            [Offer(lowerConfidence), Offer(higherConfidence)], Date, Now, 2, false,
+            calibration: new Tally(), requireHistoricalQualification: false);
+
+        Assert.Equal([2L, 1L], result.Picks.Select(p => p.MatchId));
+    }
+
+    [Fact]
     public void DailyAndFixedTicketsUseOnlyConfiguredLeaguesWithoutPriority()
     {
         var matches = Enumerable.Range(1, 4).Select(i => Fixture(i)).ToList();

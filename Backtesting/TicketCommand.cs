@@ -625,7 +625,7 @@ public partial class Program
                 $"Source Prob={pick.SourceProbability:F1}% | Evidence={pick.Evidence}");
         if (finalPicks.Count < count)
         {
-            Console.Error.WriteLine($"[FIXED] Only {finalPicks.Count}/{count} selections pass coverage and odds >=1.60 gates; historical qualification is temporarily disabled; no synthetic selections.");
+            Console.Error.WriteLine($"[FIXED] Only {finalPicks.Count}/{count} selections pass source coverage and odds >=1.60 gates; historical results rank picks but do not block them, and no synthetic selections are added.");
             foreach (var rejection in selection.Rejections.Take(10))
                 Console.WriteLine("[FIXED-REJECTED] " + rejection);
             if (finalPicks.Count == 0)
