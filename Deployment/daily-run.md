@@ -23,12 +23,15 @@ contain the current migrations. This job never migrates, imports Excel, rebuilds
 at runtime, or runs a separate ML training command; ticket commands may train
 their in-memory ML ranker from prepared history.
 
-Optionally set the repository Actions secret `OPENAI_API_KEY` to enable AI
-suggestions for up to 20 result identity conflicts per collection. The model
-receives only the incoming fixture identity and candidate fixture names,
-competition, kickoff and provider IDs; it does not receive scores. Suggestions
-are printed to the run logs for manual review and never change or settle records.
-Without this secret, result collection behaves as before.
+Optionally set the repository Actions secret `OPENAI_API_KEY` to enable up to 20
+AI suggestions for possible duplicate fixtures during prediction capture and up
+to 20 suggestions for result identity conflicts per collection. Capture
+suggestions compare fixture names, competition and provider IDs; result
+suggestions also include kickoff. Neither request includes scores or prediction
+tips. Capture checks compare the new collection against itself and same-date
+stored fixtures. Suggestions are printed to the run logs for manual review and
+never merge, change or settle records. Without this secret, collection behaves
+as before.
 
 The first attempt is at **07:07 Europe/Skopje**, with up to two additional
 attempts at **08:07 and 09:07 local time** if no attempt has succeeded for that

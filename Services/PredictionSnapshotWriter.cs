@@ -1,3 +1,6 @@
+using System.ClientModel;
+using System.Net.Http;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Prediction.Data;
 using Prediction.Entities;
@@ -66,11 +69,90 @@ public sealed class PredictionSnapshotWriter
 
         Console.WriteLine($"[DB] League scope: allowed={allowed.Count}; out-of-scope={outOfScope}. " +
             "League identity came from a league-bearing prediction source.");
-        await SaveAsync(targetDate, allowed.Keys.ToList(), allowed);
+        var captured = allowed.Keys.ToList();
+        await SuggestPotentialMergeMissesAsync(targetDate, captured);
+        await SaveAsync(targetDate, captured, allowed);
     }
 
     public Task SaveAsync(string targetDate, IReadOnlyCollection<UnifiedMatch> matches) =>
         SaveAsync(targetDate, matches, null);
+
+    private async Task SuggestPotentialMergeMissesAsync(
+        string targetDate, IReadOnlyCollection<UnifiedMatch> captures)
+    {
+        string? apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        if (string.IsNullOrWhiteSpace(apiKey) || captures.Count == 0)
+            return;
+        if (!DateOnly.TryParseExact(targetDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var matchDate))
+            throw new ArgumentException($"Invalid targetDate: {targetDate}", nameof(targetDate));
+
+        var capturedFixtures = captures.Select(ToCaptureFixture).ToList();
+        var exactIds = capturedFixtures.Select(x => MatchIdentity.BuildExternalMatchId(
+            targetDate, x.HomeTeam, x.AwayTeam)).ToHashSet(StringComparer.Ordinal);
+        var storedMatches = await db.Matches.AsNoTracking().AsSplitQuery()
+            .Include(x => x.PredictionSnapshots)
+            .Where(x => x.MatchDate == matchDate && !exactIds.Contains(x.ExternalMatchId))
+            .ToListAsync();
+        var storedFixtures = storedMatches.Select(ToStoredFixture).ToList();
+
+        var candidates = CaptureMatchAiSuggester.FindPotentialPairs(capturedFixtures)
+            .Concat(CaptureMatchAiSuggester.FindPotentialPairs(capturedFixtures, storedFixtures))
+            .OrderByDescending(x => x.NameMatches)
+            .ToList();
+        if (candidates.Count == 0)
+            return;
+
+        int attempted = Math.Min(candidates.Count, CaptureMatchAiSuggester.MaximumSuggestions);
+        Console.WriteLine($"[CAPTURE-AI] Reviewing {attempted}/{candidates.Count} possible merge candidate(s); " +
+            "suggestions only, no records will be merged.");
+        for (int i = 0; i < attempted; i++)
+        {
+            var candidate = candidates[i];
+            try
+            {
+                var suggestion = await CaptureMatchAiSuggester.SuggestAsync(targetDate, candidate, apiKey);
+                string first = $"{CleanAiText(candidate.First.HomeTeam)} vs {CleanAiText(candidate.First.AwayTeam)}";
+                string second = $"{CleanAiText(candidate.Second.HomeTeam)} vs {CleanAiText(candidate.Second.AwayTeam)}";
+                string verdict = suggestion.SameFixture switch
+                {
+                    true => "POSSIBLE SAME FIXTURE",
+                    false => "LIKELY DIFFERENT FIXTURES",
+                    _ => "ABSTAINED"
+                };
+                Console.WriteLine($"[CAPTURE-AI] {verdict} ({candidate.First.Origin} / " +
+                    $"{candidate.Second.Origin}): {first} <-> {second}; " +
+                    $"{CleanAiText(suggestion.Reason)} No records changed.");
+            }
+            catch (Exception ex) when (ex is ClientResultException or HttpRequestException or
+                JsonException or InvalidDataException)
+            {
+                Console.WriteLine($"[CAPTURE-AI] Suggestion unavailable ({ex.GetType().Name}): " +
+                    $"{CleanAiText(ex.Message)}");
+            }
+        }
+
+        if (candidates.Count > attempted)
+            Console.WriteLine($"[CAPTURE-AI] Limit reached; {candidates.Count - attempted} candidate(s) " +
+                "were not sent to AI.");
+    }
+
+    private static CaptureMatchFixture ToCaptureFixture(UnifiedMatch match) => new(
+        match.HomeOrig, match.AwayOrig, match.League,
+        match.Sources.Where(x => x.Value != null && !string.IsNullOrWhiteSpace(x.Value.SourceMatchId))
+            .Select(x => $"{x.Key}:{x.Value!.SourceMatchId}").Distinct().ToList(),
+        "capture");
+
+    private static CaptureMatchFixture ToStoredFixture(Match match) => new(
+        match.HomeTeam, match.AwayTeam, match.League,
+        match.PredictionSnapshots.Where(x => !string.IsNullOrWhiteSpace(x.SourceMatchId))
+            .Select(x => $"{x.Source}:{x.SourceMatchId}").Distinct().ToList(),
+        "stored");
+
+    private static string CleanAiText(string value) => string.Concat(value.Select(c =>
+        char.IsControl(c) || char.GetUnicodeCategory(c) is
+            UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Format
+            ? ' ' : c));
 
     private async Task SaveAsync(
     string targetDate,
