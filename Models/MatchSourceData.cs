@@ -3,6 +3,7 @@ public class MatchSourceData
     public string? SourceMatchId { get; set; }
     public string Tip { get; set; }
     public int? Prob { get; set; }
+    public DateTime? PredictionValidUntilUtc { get; set; }
 
     public string Score { get; set; } = "-";
     public string Btts { get; set; } = "-";

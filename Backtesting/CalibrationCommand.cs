@@ -56,9 +56,17 @@ public partial class Program
         var goalsByAgreement = new Tally();
         int conflicts = 0;
         int withSnapshots = 0;
+        var experimental = new Tally();
 
         foreach (var match in matches)
         {
+            foreach (var snapshot in CalibrationAnalyzer.AllLatestPerSource(match)
+                .Where(x => CalibrationAnalyzer.IsExperimentalSource(x.Source)))
+            {
+                bool? correct = CalibrationAnalyzer.SoccerPlatformPickCorrect(snapshot.PredictedResult, match.Result!.Result);
+                if (correct.HasValue)
+                    experimental.Add(snapshot.PredictedResult is "1" or "X" or "2" ? "1X2" : "Double chance", correct.Value);
+            }
             var snapshots = CalibrationAnalyzer.LatestPerSource(match);
             if (snapshots.Count == 0)
                 continue;
@@ -105,6 +113,11 @@ public partial class Program
         }
 
         Console.WriteLine($"[CALIBRATION] Matches with snapshots: {withSnapshots} | 1X2 conflicts skipped: {conflicts}");
+        Console.WriteLine("[CALIBRATION] SoccerPlatform experiment (separate from consensus and ticket calibration):");
+        foreach (var row in experimental.Rows(["1X2", "Double chance"]))
+            Console.WriteLine($"  {row.Key,-14} {Format(row.Total, row.Correct)}");
+        if (experimental.Total == 0)
+            Console.WriteLine("  No graded experimental predictions yet.");
 
         if (withSnapshots == 0)
         {

@@ -3,6 +3,50 @@ using Prediction.Services;
 
 public partial class ProductionConsensusAggregator
 {
+    public int AttachSoccerPlatformExperiment(List<SiteMatch> predictions)
+    {
+        int attached = 0, ambiguous = 0;
+        var matched = new Dictionary<UnifiedMatch, List<SiteMatch>>();
+        foreach (var prediction in predictions)
+        {
+            string? league = LeagueTicketSelector.GetAllowedLeagueIdentity(prediction.League);
+            if (league == null)
+                continue;
+            var candidates = unifiedDb.Values.Where(match =>
+                LeagueTicketSelector.GetAllowedLeagueIdentity(match.League) == league &&
+                TeamNameMatcher.SameFixture(prediction.HomeTeam, prediction.AwayTeam,
+                    match.HomeOrig, match.AwayOrig)).ToList();
+            if (candidates.Count != 1)
+            {
+                if (candidates.Count > 1)
+                    ambiguous++;
+                continue;
+            }
+            var match = candidates[0];
+            if (!matched.TryGetValue(match, out var group))
+                matched[match] = group = [];
+            group.Add(prediction);
+        }
+        foreach (var (match, group) in matched)
+        {
+            if (group.Count != 1 || match.Sources.ContainsKey("SoccerPlatform"))
+            {
+                Console.Error.WriteLine($"[SoccerPlatform] Duplicate source fixture for {match.HomeOrig} vs {match.AwayOrig}; skipped.");
+                continue;
+            }
+            var prediction = group[0];
+            match.Sources["SoccerPlatform"] = new MatchSourceData
+            {
+                Tip = prediction.Tip,
+                Prob = prediction.Prob,
+                PredictionValidUntilUtc = prediction.PredictionValidUntilUtc
+            };
+            attached++;
+        }
+        Console.WriteLine($"[SoccerPlatform] Experiment: attached={attached}, ambiguous={ambiguous}; display only.");
+        return attached;
+    }
+
     public int AttachBetMinesExperiment(List<SiteMatch> betMinesMatches)
     {
         int attached = 0;

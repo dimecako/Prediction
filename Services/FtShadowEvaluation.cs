@@ -42,7 +42,8 @@ public static class FtShadowEvaluation
         {
             Id = match.Id, HomeTeam = match.HomeTeam, AwayTeam = match.AwayTeam, MatchDate = match.MatchDate,
             KickoffUtc = match.KickoffUtc, League = match.League, Result = match.Result,
-            PredictionSnapshots = match.PredictionSnapshots.Where(s => s.CapturedAtUtc != default &&
+            PredictionSnapshots = match.PredictionSnapshots.Where(s =>
+                !CalibrationAnalyzer.IsExperimentalSource(s.Source) && s.CapturedAtUtc != default &&
                 s.CapturedAtUtc <= nowUtc).ToList()
         };
         var preparedHistory = TicketQualityPolicy.PrepareHistory(history

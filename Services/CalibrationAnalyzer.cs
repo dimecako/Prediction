@@ -76,7 +76,23 @@ public static class CalibrationAnalyzer
         return (centre - margin) / denominator;
     }
 
+    public static bool IsExperimentalSource(string? source) =>
+        string.Equals(source?.Trim(), "SoccerPlatform", StringComparison.OrdinalIgnoreCase);
+
+    public static bool? SoccerPlatformPickCorrect(string? pick, string? result) =>
+        (pick, result) switch
+        {
+            ("1" or "X" or "2", "1" or "X" or "2") => pick == result,
+            ("1X", "1" or "X" or "2") => result is "1" or "X",
+            ("X2", "1" or "X" or "2") => result is "X" or "2",
+            ("12", "1" or "X" or "2") => result is "1" or "2",
+            _ => null
+        };
+
     public static IReadOnlyList<PredictionSnapshot> LatestPerSource(Match match) =>
+        AllLatestPerSource(match).Where(x => !IsExperimentalSource(x.Source)).ToList();
+
+    public static IReadOnlyList<PredictionSnapshot> AllLatestPerSource(Match match) =>
         match.PredictionSnapshots
             .Where(x => !string.IsNullOrWhiteSpace(x.Source))
             .GroupBy(x => x.Source.Trim(), StringComparer.OrdinalIgnoreCase)

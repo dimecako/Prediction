@@ -86,6 +86,8 @@ public static class DatabaseReportPages
                 "Најнова снимка од секој извор; времињата на зачувување се UTC.",
             "BetMines is an experiment snapshot and does not participate in consensus or ticket selection." =>
                 "BetMines е експериментална снимка и не учествува во консензусот или изборот на тикети.",
+            "SoccerPlatform is experimental and excluded from consensus and ticket selection." =>
+                "SoccerPlatform е експериментален извор и е исклучен од консензусот и изборот на тикети.",
             "experiment" => "експеримент",
             "No stored predictions for this date." => "Нема зачувани прогнози за овој датум.",
             "Fixture / league" => "Натпревар / лига",
@@ -271,6 +273,7 @@ public static class DatabaseReportPages
             <p>{total} {Text(language, "stored fixtures for")} {date:yyyy-MM-dd}. {Text(language, "Latest snapshot per source; capture times are UTC.")}</p>
             <p class="muted">{Text(language, "Agreement is the share of voting sources, not a probability of winning. Source averages use only agreeing sources with valid market-specific percentages; missing percentages are excluded, never replaced with 0% or 50%. BTTS/goals source percentages are not currently stored, so their averages are n/a.")}</p>
             <p class="muted">{Text(language, "BetMines is an experiment snapshot and does not participate in consensus or ticket selection.")}</p>
+            <p class="muted">{Text(language, "SoccerPlatform is experimental and excluded from consensus and ticket selection.")}</p>
             """);
         if (matches.Count == 0)
             body.Append($"<p>{Text(language, "No stored predictions for this date.")}</p>");
@@ -280,7 +283,7 @@ public static class DatabaseReportPages
             foreach (var row in PredictionConsensus.Order(matches, sort, ascending))
             {
                 var match = row.Match;
-                var snapshots = CalibrationAnalyzer.LatestPerSource(match);
+                var snapshots = CalibrationAnalyzer.AllLatestPerSource(match);
                 body.Append("<tr>");
                 Cell(body, $"{match.HomeTeam} - {match.AwayTeam} / {TicketPerformanceAnalyzer.LeagueName(match.League)}");
                 VoteCell(row.Result);
@@ -296,8 +299,9 @@ public static class DatabaseReportPages
                     foreach (var snapshot in snapshots.OrderBy(x => x.Source))
                     {
                         body.Append("<tr>");
-                        string sourceLabel = snapshot.Source == "BetMines"
-                            ? $"BetMines ({Text(language, "experiment")})"
+                        string sourceLabel = snapshot.Source == "BetMines" ||
+                            CalibrationAnalyzer.IsExperimentalSource(snapshot.Source)
+                            ? $"{snapshot.Source} ({Text(language, "experiment")})"
                             : snapshot.Source;
                         Cell(body, sourceLabel);
                         Cell(body, snapshot.PredictedResult);

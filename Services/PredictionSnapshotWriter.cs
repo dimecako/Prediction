@@ -299,6 +299,14 @@ public sealed class PredictionSnapshotWriter
 
                 string source = sourceEntry.Key;
 
+                if (CalibrationAnalyzer.IsExperimentalSource(source) &&
+                    (!sourceData.PredictionValidUntilUtc.HasValue ||
+                     sourceData.PredictionValidUntilUtc.Value <= DateTime.UtcNow))
+                {
+                    Console.Error.WriteLine($"[DB] {source} prediction for {unified.HomeOrig} vs {unified.AwayOrig} expired before capture; skipped.");
+                    continue;
+                }
+
                 string? predictedResult =
                     CleanValue(sourceData.Tip);
 

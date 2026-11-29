@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel;
 using Prediction.Reporting;
+using Prediction.Services;
 
 public partial class ProductionConsensusAggregator
 {
@@ -105,6 +106,7 @@ public partial class ProductionConsensusAggregator
             {
                 var activeSources = match.Sources
                     .Where(x =>
+                        !CalibrationAnalyzer.IsExperimentalSource(x.Key) &&
                         x.Value != null &&
                         (x.Value.Tip == "1" ||
                         x.Value.Tip == "X" ||
@@ -251,7 +253,7 @@ public partial class ProductionConsensusAggregator
                     activeSources.Select(x => x.Key));
 
             var allPresentSources = match.Sources
-                .Where(x => x.Value != null)
+                .Where(x => x.Value != null && !CalibrationAnalyzer.IsExperimentalSource(x.Key))
                 .ToList();
 
             // -----------------------------
@@ -525,13 +527,13 @@ public partial class ProductionConsensusAggregator
 
         var singles = unifiedDb.Values
             .Where(m =>
-                m.Sources.Values.Count(s => s != null) == 1)
+                m.Sources.Count(s => s.Value != null && !CalibrationAnalyzer.IsExperimentalSource(s.Key)) == 1)
             .Select(m => new
             {
                 Match = m,
 
                 Source = m.Sources
-                    .First(x => x.Value != null)
+                    .First(x => x.Value != null && !CalibrationAnalyzer.IsExperimentalSource(x.Key))
                     .Key,
 
                 Home = NormalizeName(m.HomeOrig),

@@ -34,7 +34,8 @@ public sealed class FootballModelTrainer
 
             foreach (var snapshot in match.PredictionSnapshots)
             {
-                if (string.IsNullOrWhiteSpace(snapshot.PredictedResult))
+                if (Prediction.Services.CalibrationAnalyzer.IsExperimentalSource(snapshot.Source) ||
+                    string.IsNullOrWhiteSpace(snapshot.PredictedResult))
                     continue;
 
                 rows.Add(new FootballTrainingRow

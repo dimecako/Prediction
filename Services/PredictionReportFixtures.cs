@@ -46,7 +46,7 @@ public static class PredictionReportFixtures
                     HalfTimeAwayGoals = results.Select(x => x.HalfTimeAwayGoals).FirstOrDefault(x => x.HasValue)
                 }
             };
-            display.PredictionSnapshots = CalibrationAnalyzer.LatestPerSource(display).ToList();
+            display.PredictionSnapshots = CalibrationAnalyzer.AllLatestPerSource(display).ToList();
             return display;
         }).OrderBy(x => x.HomeTeam, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => x.AwayTeam, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToList();

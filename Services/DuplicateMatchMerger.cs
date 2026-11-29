@@ -63,7 +63,8 @@ public static class DuplicateMatchMerger
             }
             var canonical = ticketed.SingleOrDefault() ?? component
                 .OrderByDescending(x => x.Result != null)
-                .ThenByDescending(x => x.PredictionSnapshots.Count)
+                .ThenByDescending(x => x.PredictionSnapshots.Count(s =>
+                    !CalibrationAnalyzer.IsExperimentalSource(s.Source)))
                 .ThenBy(x => x.Id).First();
             merges.Add(new(canonical, component.Where(x => x.Id != canonical.Id).ToList(),
                 verified[0].Source, verified[0].SourceMatchId));

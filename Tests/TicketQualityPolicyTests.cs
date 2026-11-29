@@ -10,6 +10,20 @@ public sealed class TicketQualityPolicyTests
     private static readonly DateTime Kickoff = new(2030, 1, 8, 15, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void ExperimentalSnapshotsCannotInvalidatePrematchHistory()
+    {
+        var match = Historical();
+        match.PredictionSnapshots.Add(new()
+        {
+            Source = "SoccerPlatform", PredictedResult = "2", Confidence = 1.5,
+            CapturedAtUtc = Kickoff.AddHours(-1)
+        });
+        var prepared = Assert.Single(TicketQualityPolicy.PrepareHistory([match], Target, _ => { }));
+        Assert.Equal(3, prepared.PredictionSnapshots.Count);
+        Assert.DoesNotContain(prepared.PredictionSnapshots, s => s.Source == "SoccerPlatform");
+    }
+
+    [Fact]
     public void HistoryUsesOnlyPrematchSnapshotsAndResultsKnownBeforeTargetSkopjeDate()
     {
         var match = Historical();

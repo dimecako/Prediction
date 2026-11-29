@@ -111,7 +111,9 @@ public static class TicketQualityPolicy
                 DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(real, zone)) == match.MatchDate &&
                 TimeZoneInfo.ConvertTimeFromUtc(real, zone).TimeOfDay != TimeSpan.Zero
                 ? real : startOfDay;
-            var snapshots = match.PredictionSnapshots.Where(s => s.CapturedAtUtc != default && s.CapturedAtUtc < kickoff &&
+            var snapshots = match.PredictionSnapshots.Where(s =>
+                !CalibrationAnalyzer.IsExperimentalSource(s.Source) &&
+                s.CapturedAtUtc != default && s.CapturedAtUtc < kickoff &&
                 s.CapturedAtUtc < cutoff).ToList();
             if (snapshots.Count == 0 || snapshots.Any(s => s.Confidence is double value &&
                     (!double.IsFinite(value) || value is < 0 or > 1)))

@@ -236,7 +236,11 @@ dotnet run --no-build -- ticket 2026-10-20 15 why
 `calibration` (read-only) measures real accuracy of the 1X2 consensus grouped
 by average source Prob., confidence label and source, plus BTTS/Goals source
 agreement. Groups under 30 matches are flagged; `Safe` is the 95% Wilson lower
-bound. The date-only command collects predictions and does **not** automatically
+bound. SoccerPlatform is collected experimentally for uniquely matched,
+allowed-league fixtures before kickoff and shown in source details. Its 1X2 and
+double-chance accuracy is reported separately by `calibration`; it is excluded
+from consensus, training and ticket selection. It is not evidence of betting
+profit or validated predictive advantage. The date-only command collects predictions and does **not** automatically
 build a ticket. Run `ticket` separately afterwards. It returns at most N distinct
 unfinished, not-yet-started matches (default and maximum 15). It never fills
 remaining places with unconfirmed, unpriced or below-threshold selections.

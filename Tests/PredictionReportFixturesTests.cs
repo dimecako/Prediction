@@ -8,6 +8,22 @@ namespace Prediction.Tests;
 public sealed class PredictionReportFixturesTests
 {
     [Fact]
+    public void PredictionsPageShowsSoccerPlatformWithoutAddingConsensusVotes()
+    {
+        var match = Fixture(1, "Home", "Away");
+        match.PredictionSnapshots =
+        [
+            Snapshot(1, 1, "Forebet", "1"),
+            Snapshot(2, 1, "SoccerPlatform", "X2")
+        ];
+        var display = Assert.Single(PredictionReportFixtures.Consolidate([match]));
+        string html = DatabaseReportPages.Predictions(match.MatchDate, [display], 1, 1);
+        Assert.Contains("SoccerPlatform (experiment)", html);
+        Assert.Contains("X2", html);
+        Assert.Contains("1 (1/1)", html);
+    }
+
+    [Fact]
     public void PredictionsPageLabelsBetMinesAsDisplayOnlyExperiment()
     {
         var match = Fixture(1, "Home", "Away");

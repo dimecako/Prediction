@@ -58,6 +58,7 @@ public static class WeightedConsensusCalculator
         return match.PredictionSnapshots
             .Where(x =>
                 !string.IsNullOrWhiteSpace(x.Source) &&
+                !CalibrationAnalyzer.IsExperimentalSource(x.Source) &&
                 x.CapturedAtUtc < cutoff)
             .GroupBy(x => x.Source.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => g

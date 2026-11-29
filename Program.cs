@@ -759,6 +759,8 @@ public partial class Program
 
                     var betMinesTask =
                         RunScraperAsync(() => aggregator.ParseBetMinesAsync());
+                    var soccerPlatformTask =
+                        RunScraperAsync(() => aggregator.ParseSoccerPlatformAsync());
 
                     await Task.WhenAll(
                         forebetTask,
@@ -772,7 +774,8 @@ public partial class Program
                         footyStatsTask,
                         oddslotTask,
                         theDatabeticsTask,
-                        betMinesTask);
+                        betMinesTask,
+                        soccerPlatformTask);
 
                     Console.WriteLine(
                         $"[BETMINES EXPERIMENT] {betMinesTask.Result.Count} mapped matches; " +
@@ -807,6 +810,7 @@ public partial class Program
                         await oddslotTask,
                         await theDatabeticsTask);
                     aggregator.AttachBetMinesExperiment(await betMinesTask);
+                    aggregator.AttachSoccerPlatformExperiment(await soccerPlatformTask);
 
                     var cliConnectionString =
                         Environment.GetEnvironmentVariable("ConnectionStrings__FootballDb");
@@ -1019,6 +1023,8 @@ public partial class Program
 
                         var betMinesTask =
                             RunScraperAsync(() => aggregator.ParseBetMinesAsync());
+                        var soccerPlatformTask =
+                            RunScraperAsync(() => aggregator.ParseSoccerPlatformAsync());
 
                         await Task.WhenAll(
                             forebetTask,
@@ -1032,7 +1038,8 @@ public partial class Program
                             footyStatsTask,
                             oddslotTask,
                             theDatabeticsTask,
-                            betMinesTask);
+                            betMinesTask,
+                            soccerPlatformTask);
 
                         Console.WriteLine(
                             $"[BETMINES EXPERIMENT] {betMinesTask.Result.Count} mapped matches; " +
@@ -1050,6 +1057,7 @@ public partial class Program
                             await footyStatsTask,
                             await oddslotTask,
                             await theDatabeticsTask);
+                        aggregator.AttachSoccerPlatformExperiment(await soccerPlatformTask);
 
                         await using var scope = app.Services.CreateAsyncScope();
                         var db = scope.ServiceProvider.GetRequiredService<FootballDbContext>();
