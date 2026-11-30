@@ -54,4 +54,37 @@ public sealed class FlashscoreResultProviderTests
         Assert.Throws<JsonException>(() => FlashscoreResultProvider.ParseVerifiedMatch(Date,
             "match-id", "Home", "Away", kickoff, "Finished", score, ["1ST HALF", "1 - 0"]));
     }
+
+    [Fact]
+    public void AmbiguousFixtureRowsRemainUnresolved()
+    {
+        var target = new Prediction.Entities.Match
+        {
+            HomeTeam = "Sporting CP B",
+            AwayTeam = "Amarante"
+        };
+        string[][] rows =
+        [
+            ["first", "Sporting CP B", "Amarante", "Finished", "2", "1", "https://first"],
+            ["second", "Sporting CP B", "Amarante", "Finished", "0", "0", "https://second"]
+        ];
+
+        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out string? ambiguity);
+
+        Assert.Null(selected);
+        Assert.Equal("Sporting CP B vs Amarante: multiple Flashscore fixtures matched.", ambiguity);
+    }
+
+    [Fact]
+    public void UniqueFixtureRowIsSelected()
+    {
+        var target = new Prediction.Entities.Match { HomeTeam = "Crystal Palace", AwayTeam = "Liverpool" };
+        string[] row =
+            ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://match"];
+
+        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(target, [row], out string? ambiguity);
+
+        Assert.Same(row, selected);
+        Assert.Null(ambiguity);
+    }
 }

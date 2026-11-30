@@ -80,17 +80,15 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
             foreach (var target in matches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var matching = rows.Where(row => row.Length == 7 &&
-                    TeamNameMatcher.SameFixture(target.HomeTeam, target.AwayTeam, row[1], row[2])).ToList();
-                if (matching.Count == 0)
-                    continue;
-                if (matching.Count != 1)
+                string[]? row = SelectUniqueFixtureRow(target, rows, out string? ambiguity);
+                if (ambiguity != null)
                 {
-                    errors.Add($"{target.HomeTeam} vs {target.AwayTeam}: multiple Flashscore fixtures matched.");
+                    log?.Invoke($"[FLASHSCORE] {ambiguity} Result left unresolved.");
                     continue;
                 }
+                if (row == null)
+                    continue;
 
-                var row = matching[0];
                 if (!row[3].Equals("Finished", StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (!int.TryParse(row[4], NumberStyles.None, CultureInfo.InvariantCulture, out int listHome) ||
@@ -152,6 +150,17 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
                 await browser.CloseAsync();
             }
         }
+    }
+
+    public static string[]? SelectUniqueFixtureRow(
+        Prediction.Entities.Match target, IReadOnlyCollection<string[]> rows, out string? ambiguity)
+    {
+        var matching = rows.Where(row => row.Length == 7 &&
+            TeamNameMatcher.SameFixture(target.HomeTeam, target.AwayTeam, row[1], row[2])).ToList();
+        ambiguity = matching.Count > 1
+            ? $"{target.HomeTeam} vs {target.AwayTeam}: multiple Flashscore fixtures matched."
+            : null;
+        return matching.Count == 1 ? matching[0] : null;
     }
 
     public static ExternalMatchResult ParseVerifiedMatch(
