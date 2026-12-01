@@ -290,8 +290,6 @@ namespace Prediction.Services
             var ticketSteps = new DailyRunStep[]
             {
                 new("daily-ticket", ["daily-ticket", target, size]),
-                new("daily-ticket-league", ["daily-ticket-league", target, size]),
-                new("daily-ticket-short", ["daily-ticket-short", target, "7"]),
                 new("fixed auto source and AI", ["daily-fixed-auto", target, count.ToString(CultureInfo.InvariantCulture)]),
                 new("ticket-ft-combos", ["ticket-ft-combos", target, size])
             };

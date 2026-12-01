@@ -8,7 +8,9 @@ public sealed record TicketCandidate(string Market, string Pick, string Key, str
     {
         ("1X2", _) => $"fix {Pick}",
         ("BTTS", "YES") => "BTTS",
+        ("BTTS", "NO") => "NG",
         ("Goals", "O2.5") => "3+",
+        ("Goals", "U2.5") => "0-2",
         _ => Pick
     };
 }
@@ -33,12 +35,31 @@ public static class TicketMarkets
     {
         foreach (var candidate in BuildCandidates(match, includeTeamGoals))
             yield return candidate;
+        foreach (var candidate in BuildAdditionalDailyCandidates(match))
+            yield return candidate;
         var snapshots = CalibrationAnalyzer.LatestPerSource(match);
         foreach (var group in snapshots.Where(x => x.Btts is "YES" or "NO").GroupBy(x => x.Btts!))
             yield return new("BTTS", group.Key, $"SIGNAL|BTTS|{group.Key}|{Math.Min(group.Count(), 3)}", "");
         var goals = snapshots.Select(x => ProductionConsensusAggregator.NormalizeGoalsTo25(x.Goals));
         foreach (var group in goals.Where(x => x is "O2.5" or "U2.5").GroupBy(x => x!))
             yield return new("Goals", group.Key, $"SIGNAL|Goals|{group.Key}|{Math.Min(group.Count(), 3)}", "");
+    }
+
+    public static IEnumerable<TicketCandidate> BuildDailyCandidates(Match match) =>
+        BuildCandidates(match, includeTeamGoals: true)
+            .Concat(BuildAdditionalDailyCandidates(match))
+            .Where(TicketQualityPolicy.IsAllowedDaily);
+
+    private static IEnumerable<TicketCandidate> BuildAdditionalDailyCandidates(Match match)
+    {
+        var snapshots = CalibrationAnalyzer.LatestPerSource(match);
+        int noBttsVotes = snapshots.Count(s => s.Btts == "NO");
+        if (noBttsVotes > 0)
+            yield return new("BTTS", "NO", $"BTTS|NO|{Math.Min(noBttsVotes, 3)}", $"{noBttsVotes} sources");
+        int underVotes = snapshots.Count(s =>
+            ProductionConsensusAggregator.NormalizeGoalsTo25(s.Goals) == "U2.5");
+        if (underVotes > 0)
+            yield return new("Goals", "U2.5", $"GOALS|U2.5|{Math.Min(underVotes, 3)}", $"{underVotes} sources");
     }
 
     public static TicketCandidate? BinarySignal(Match match, string market)

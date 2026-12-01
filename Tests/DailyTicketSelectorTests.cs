@@ -125,6 +125,127 @@ public sealed class DailyTicketSelectorTests
     }
 
     [Theory]
+    [InlineData(1.3)]
+    [InlineData(1.8)]
+    [InlineData(2.4)]
+    public void MixedDailyEvaluatesGoalsRegardlessOfWinnerOdds(double winnerOdds)
+    {
+        var match = Fixture(1);
+        var goals = TicketMarkets.BuildDailyCandidates(match).Single(c => c.Pick == "O2.5");
+        var history = new Tally();
+        for (int i = 0; i < 100; i++)
+            history.Add(goals.Key, i < 90);
+
+        var pick = DailyTicketSelector.Select(match,
+            Offer(match, winnerOdds, new Dictionary<string, double> { ["24"] = 1.9 }),
+            calibration: history, requireHistoricalQualification: false).Pick;
+
+        Assert.NotNull(pick);
+        Assert.Equal("O2.5", pick.Candidate.Pick);
+        Assert.Equal(1.9, pick.BaseOdds);
+        Assert.Equal(100, pick.HistoricalSample);
+    }
+
+    [Fact]
+    public void MixedDailyCanKeepWinnerAbovePreviousTwoPointZeroLimit()
+    {
+        var match = Fixture(1);
+        var pick = DailyTicketSelector.Select(match, Offer(match, 2.4),
+            calibration: new Tally(), requireHistoricalQualification: false).Pick;
+
+        Assert.Equal("1X2", pick!.Candidate.Market);
+        Assert.Equal("1", pick.Candidate.Pick);
+        Assert.Equal(2.4, pick.Odds);
+    }
+
+    [Theory]
+    [InlineData("BTTS", "NO", "273")]
+    [InlineData("Goals", "U2.5", "22")]
+    public void MixedDailyAddsNegativeBttsAndUnderWithExactHistory(string market, string signal, string code)
+    {
+        var match = Fixture(1);
+        foreach (var snapshot in match.PredictionSnapshots)
+        {
+            snapshot.Btts = "NO";
+            snapshot.Goals = "U2.5";
+        }
+        var pick = Select(match, Offer(match, 1.3,
+            new Dictionary<string, double> { [code] = 1.8 })).Pick;
+
+        Assert.NotNull(pick);
+        Assert.Equal(market, pick.Candidate.Market);
+        Assert.Equal(signal, pick.Candidate.Pick);
+        Assert.Equal(100, pick.HistoricalSample);
+        Assert.True(TicketMarkets.IsCorrect(pick.Candidate, new MatchResult
+        {
+            HomeGoals = 1, AwayGoals = 0
+        }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DrawOrTiedWinnerVotesDoNotBlockIndependentGoals(bool draw)
+    {
+        var match = Fixture(1);
+        int i = 0;
+        foreach (var snapshot in match.PredictionSnapshots)
+            snapshot.PredictedResult = draw ? "X" : new[] { "1", "X", "2" }[i++];
+        var offer = Offer(match, extraOdds: new Dictionary<string, double>
+        {
+            ["2"] = 3.2, ["24"] = 1.8
+        });
+
+        var result = DailyTicketSelector.Build([match], [offer], Date, Now, 15, false,
+            calibration: new Tally(), requireHistoricalQualification: false);
+
+        var pick = Assert.Single(result.Picks);
+        Assert.Equal("O2.5", pick.Candidate.Pick);
+        Assert.Equal(3, pick.TotalVotes);
+        Assert.Equal(3, pick.MatchingVotes);
+        Assert.DoesNotContain(result.Picks, p => p.Candidate.Pick == "X");
+        Assert.Single(TicketLedger.CreateDaily(Date, result.Picks, Now, false).Selections);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AdditionalDailyMarketsCannotBypassSourceCoverage(int sources)
+    {
+        var match = Fixture(1);
+        match.PredictionSnapshots = match.PredictionSnapshots.Take(sources).ToList();
+        foreach (var snapshot in match.PredictionSnapshots)
+        {
+            snapshot.Btts = "NO";
+            snapshot.Goals = "U2.5";
+        }
+        var decision = DailyTicketSelector.Select(match, Offer(match, 1.3,
+            new Dictionary<string, double> { ["273"] = 1.8, ["22"] = 1.8 }),
+            calibration: new Tally(), requireHistoricalQualification: false);
+
+        Assert.Null(decision.Pick);
+    }
+
+    [Fact]
+    public void MixedDailyKeepsOnlyBestMarketPerFixture()
+    {
+        var match = Fixture(1);
+        var history = TicketSelectorTests.Calibrate(match, correct: 70, comboCorrect: 60);
+        var goals = TicketMarkets.BuildDailyCandidates(match).Single(c => c.Pick == "O2.5");
+        for (int i = 0; i < 100; i++)
+            history.Add(goals.Key, true);
+        var offer = Offer(match, extraOdds: new Dictionary<string, double>
+        {
+            ["24"] = 1.8, ["272"] = 1.8, ["303"] = 1.8
+        });
+
+        var result = DailyTicketSelector.Build([match], [offer], Date, Now, 15, false,
+            calibration: history, requireHistoricalQualification: false);
+
+        Assert.Equal("O2.5", Assert.Single(result.Picks).Candidate.Pick);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void BothModesReturnFifteenOnlyWhenFifteenPass(bool leagueOnly)

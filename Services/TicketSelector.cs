@@ -37,6 +37,44 @@ public static class TicketSelector
     public const double MinFinalOdds = 1.60;
     public const double MinBttsOdds = 1.60;
 
+    public static TicketDecision SelectDaily(
+        Match match, Tally calibration, Func<TicketCandidate, double?> getOdds,
+        bool requireHistoricalQualification = true)
+    {
+        if (!HasRequiredData(match, getOdds))
+            return new(null, null, null, "Missing or invalid source votes, probabilities or base prices.");
+
+        var eligible = new List<ScoredTicketCandidate>();
+        foreach (var candidate in TicketMarkets.BuildDailyCandidates(match)
+                     .Where(c => !TicketQualityPolicy.IsWinnerGoals(c)))
+        {
+            double? odds = getOdds(candidate);
+            if (odds.HasValue && (!double.IsFinite(odds.Value) || odds <= 1))
+                throw new InvalidOperationException($"Invalid odds for {candidate.DisplayPick}.");
+            var score = TicketQualityPolicy.Score(candidate, calibration, odds);
+            if (TicketQualityPolicy.HasCoverage(match, candidate) &&
+                TicketQualityPolicy.Passes(score, MinFinalOdds, requireHistoricalQualification,
+                    includeDailyMarkets: true))
+                eligible.Add(score);
+        }
+
+        // Keep the existing winner/goal-signal checks and baseline for FT combinations.
+        var ft = Select(match, calibration, getOdds, safe: true, includeTeamGoals: true,
+            winnerGoalsOnly: true, requireHistoricalQualification: requireHistoricalQualification);
+        if (ft.Confirmed != null)
+            eligible.Add(ft.Confirmed);
+
+        var confirmed = eligible.OrderByDescending(c => c.Safe)
+            .ThenByDescending(c => c.Accuracy)
+            .ThenByDescending(c => c.Sample)
+            .ThenBy(c => c.Odds)
+            .ThenBy(c => c.Candidate.Key, StringComparer.Ordinal)
+            .FirstOrDefault();
+        return new(confirmed, null, confirmed?.Odds,
+            confirmed == null ? "No supported FT market passed source, odds and quality checks." :
+                "Mixed daily: all supported FT markets evaluated independently of winner odds.");
+    }
+
     public static TicketDecision Select(
         Match match, Tally calibration, Func<TicketCandidate, double?> getOdds, bool safe,
         bool includeTeamGoals = false, bool winnerGoalsOnly = false, bool strictFt = false,

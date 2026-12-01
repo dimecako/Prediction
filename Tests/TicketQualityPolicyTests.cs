@@ -196,6 +196,34 @@ public sealed class TicketQualityPolicyTests
     }
 
     [Fact]
+    public void DailyNegativeMarketsCalibrateWholeEventWithoutChangingStrictModes()
+    {
+        var match = Historical();
+        foreach (var snapshot in match.PredictionSnapshots)
+        {
+            snapshot.Btts = "NO";
+            snapshot.Goals = "U2.5";
+        }
+        var history = TicketQualityPolicy.Calibrate([match]);
+        var candidates = TicketMarkets.BuildDailyCandidates(match)
+            .Where(c => c.Pick is "NO" or "U2.5").ToList();
+
+        Assert.Equal(2, candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            Assert.False(TicketQualityPolicy.IsAllowed(candidate));
+            Assert.True(TicketQualityPolicy.IsAllowedDaily(candidate));
+            Assert.Equal((1, 1), history.Get(candidate.Key));
+        }
+        match.Result!.HomeGoals = 3;
+        match.Result.AwayGoals = 1;
+        history = TicketQualityPolicy.Calibrate([match]);
+        Assert.All(candidates, c => Assert.Equal((1, 0), history.Get(c.Key)));
+        Assert.DoesNotContain(TicketMarkets.BuildDailyCandidates(match),
+            c => c.Market == "HalfGoals" || c.Pick == "X" || c.Pick == "1-1");
+    }
+
+    [Fact]
     public void BaselineAndStrictChallengerHistoryAreSeparateAndNeverSilentlySubstituted()
     {
         var match = Historical();

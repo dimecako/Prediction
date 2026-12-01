@@ -37,6 +37,9 @@ public static class TicketQualityPolicy
         _ => false
     };
 
+    public static bool IsAllowedDaily(TicketCandidate candidate) =>
+        IsAllowed(candidate) || (candidate.Market, candidate.Pick) is ("BTTS", "NO") or ("Goals", "U2.5");
+
     public static bool HasCoverage(Match match, TicketCandidate candidate)
     {
         bool Covered(TicketCandidate signal)
@@ -57,9 +60,9 @@ public static class TicketQualityPolicy
     }
 
     public static bool Passes(ScoredTicketCandidate candidate, double minimumOdds,
-        bool requireHistoricalQualification = true)
+        bool requireHistoricalQualification = true, bool includeDailyMarkets = false)
     {
-        if (!IsAllowed(candidate.Candidate) ||
+        if (!(includeDailyMarkets ? IsAllowedDaily(candidate.Candidate) : IsAllowed(candidate.Candidate)) ||
             candidate.Odds is not double odds || !double.IsFinite(odds) || odds < minimumOdds)
             return false;
         if (!requireHistoricalQualification)
@@ -141,14 +144,14 @@ public static class TicketQualityPolicy
         var tally = new Tally();
         foreach (var match in history)
             foreach (var candidate in TicketMarkets.BuildCalibrationCandidates(match, includeTeamGoals: true)
-                         .Where(c => IsAllowed(c) || c.Key.StartsWith("SIGNAL|Goals|", StringComparison.Ordinal))
+                         .Where(c => IsAllowedDaily(c) || c.Key.StartsWith("SIGNAL|Goals|", StringComparison.Ordinal))
                          .DistinctBy(c => c.Key))
                 if (match.Result != null && TicketMarkets.IsCorrect(candidate, match.Result) is bool correct)
                 {
                     if (IsWinnerGoals(candidate) || candidate.Market == "1X2" ||
                         candidate.Key.StartsWith("SIGNAL|Goals|", StringComparison.Ordinal))
                         tally.Add(FtBaselinePrefix + candidate.Key, correct);
-                    if ((IsAllowed(candidate) || candidate.Key.StartsWith("SIGNAL|Goals|", StringComparison.Ordinal)) &&
+                    if ((IsAllowedDaily(candidate) || candidate.Key.StartsWith("SIGNAL|Goals|", StringComparison.Ordinal)) &&
                         HasCoverage(match, candidate))
                         tally.Add(candidate.Key, correct);
                 }

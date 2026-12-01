@@ -65,12 +65,20 @@ checkpointed collection if the target date has no stored allowed-league predicti
 Otherwise failed and deferred work is retried, not successful work. Ticket commands
 are independent of collection success and use available
 stored predictions, pre-date exact-market history and current odds; insufficient
-data must not fabricate picks. The four generation modes are `daily`,
-`daily-league`, `fixed-auto` and `ft-combos`, with at most 15 qualified picks each and no forced
-filling. `1-3p3+` is retired; no new ticket can contain a half-time-dependent market.
-Strict markets require exact-event history, source coverage and conservative-return
-qualification; winner & FT goals retains its prior eligibility baseline pending
-separate validation. `ticket-ft-combos` contains only winner & 2-5/2-6 goals
+data must not fabricate picks. There are at most 15 qualified picks per ticket,
+with no forced filling. `1-3p3+` is retired; no new ticket can contain a
+half-time-dependent market. The three automatic ticket modes are `daily`, `fixed-auto` and `ft-combos`;
+`daily-league` and `daily-short` remain manual/historical modes only.
+Mixed daily evaluates 1/2, GG/NG, over/under 2.5, GG & 3+, and winner + goals
+across all collected allowed-league fixtures, without routing markets by winner
+odds. Straight X and half-time markets stay excluded. Independent goals/BTTS
+can qualify even when the winner consensus is X or tied. Each fixture contributes
+at most one pick; market diversity is not forced. Confirmed selected-market odds
+must be at least 1.60, and that actual price is recorded as its base price.
+Daily and fixed history ranks picks but does not block them; source coverage and
+the other checks still apply. Fixed-auto keeps both source and ML >=55% checks.
+Winner & FT goals retains its prior baseline and goal-signal checks; standalone
+`ticket-ft-combos` keeps historical qualification. It contains only winner & 2-5/2-6 goals
 or winner scores 2+, never a straight win or BTTS. Raw AI output is not calibrated
 confidence. See the README's `exact-market-v2` selection rules.
 

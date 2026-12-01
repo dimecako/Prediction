@@ -78,6 +78,8 @@ public partial class Program
         Console.WriteLine($"[DAILY] {TicketQualityPolicy.Version}: historical results rank picks but do not block them. " +
             "League, source coverage, market, kickoff and odds checks remain active. " +
             "Source agreement and raw ML are not calibrated win probabilities. No half-time markets.");
+        Console.WriteLine("[DAILY] Mixed FT markets: 1/2, GG/NG, 3+/0-2, GG & 3+, and winner + goals. " +
+            "All supported markets compete regardless of winner odds; no forced market mix.");
         if (shortTicket)
             Console.WriteLine("[DAILY] Short benchmark: requires 3-7 fully qualified selections; otherwise no ticket is saved.");
         Console.WriteLine("[DAILY] Se koristat samo ligite od konfiguriranata allowlist; " +

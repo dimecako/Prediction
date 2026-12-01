@@ -160,40 +160,33 @@ public static class DailyTicketSelector
             return new(null, "Saved league is outside the configured allowlist.");
         var snapshots = CalibrationAnalyzer.LatestPerSource(match);
         var consensus = CalibrationAnalyzer.BuildResultConsensus(snapshots);
-        if (consensus is not { Pick: "1" or "2" })
-            return new(null, "Nema nedvosmislen dneven 1/2 konsenzus.");
-        if (consensus.AverageProbability is double sourceProb &&
-            (!double.IsFinite(sourceProb) || sourceProb is < 0 or > 100))
-            return new(null, "Nevalidna Source Prob. vo dnevnite prognozi.");
-        var fix = TicketMarkets.BuildCandidates(match, requireProbability: false)
-            .First(c => c.Market == "1X2");
-        double? baseOdds = MaxbetOddsProvider.GetOdds(offer, fix.Market, fix.Pick);
-        if (!ValidOdds(baseOdds))
-            return new(null, "Nema potvrdena osnovna Maxbet kvota.");
         calibration ??= new Tally();
         var goals = TicketMarkets.BinarySignal(match, "Goals");
         var btts = TicketMarkets.BinarySignal(match, "BTTS");
-        var decision = TicketSelector.Select(match, calibration,
-            c => MaxbetOddsProvider.GetOdds(offer, c.Market, c.Pick), safe: true, includeTeamGoals: true,
+        var decision = TicketSelector.SelectDaily(match, calibration,
+            c => MaxbetOddsProvider.GetOdds(offer, c.Market, c.Pick),
             requireHistoricalQualification: requireHistoricalQualification);
         if (decision.Confirmed is not ScoredTicketCandidate score)
             return new(null, decision.Reason);
         var chosen = score.Candidate;
         var odds = score.Odds;
 
-        string probability = consensus.AverageProbability is double p ? $"{p:F1}%" : "n/a";
+        string probability = consensus?.AverageProbability is double p ? $"{p:F1}%" : "n/a";
         string BinaryEvidence(TicketCandidate? signal) => signal == null ? "n/a" :
             $"{signal.Pick} {TicketMarkets.SourceAgreement(match, signal).MatchingVotes}/" +
             $"{TicketMarkets.SourceAgreement(match, signal).TotalVotes}";
         double? mlProbability = mlRanker?.Predict(match)?.GetCandidateProbability(chosen);
-        string evidence = $"1X2={consensus.Pick} {consensus.MatchingVotes}/{consensus.TotalVotes}; " +
-            $"Source Prob.={probability}; {consensus.Level}; " +
+        string resultEvidence = consensus == null ? "1X2=no consensus" :
+            $"1X2={consensus.Pick} {consensus.MatchingVotes}/{consensus.TotalVotes}; {consensus.Level}";
+        var agreement = TicketMarkets.SourceAgreement(match, chosen);
+        string evidence = $"{resultEvidence}; Source Prob.={probability}; " +
+            $"Mixed FT markets; no winner-odds routing; Base odds=selected market price; " +
             $"BTTS={BinaryEvidence(btts)}; Goals={BinaryEvidence(goals)}; " +
             TicketQualityPolicy.Evidence(score, requireHistoricalQualification) +
             (mlProbability.HasValue ? $"; ML={mlProbability.Value:P1} (raw, uncalibrated)" : "; ML=n/a for exact market");
         return new(new(match.Id, $"{match.HomeTeam} vs {match.AwayTeam}", match.League,
-            offer.KickoffUtc, chosen, odds!.Value, baseOdds!.Value,
-            consensus.AverageProbability, consensus.MatchingVotes, consensus.TotalVotes, evidence, mlProbability)
+            offer.KickoffUtc, chosen, odds!.Value, decision.BaseOdds!.Value,
+            consensus?.AverageProbability, agreement.MatchingVotes, agreement.TotalVotes, evidence, mlProbability)
         {
             HistoricalAccuracy = score.Accuracy, HistoricalLower = score.Safe, HistoricalSample = score.Sample
         }, "");
@@ -283,7 +276,6 @@ public static class DailyTicketSelector
             .ThenBy(p => p.Odds)
             .ThenBy(p => p.Fixture, StringComparer.Ordinal);
 
-    private static bool ValidOdds(double? odds) => odds.HasValue && double.IsFinite(odds.Value) && odds > 1;
     private static bool ValidFixedOdds(double? odds) =>
         odds.HasValue && double.IsFinite(odds.Value) && odds.Value >= TicketSelector.KeepFixOdds;
 }
