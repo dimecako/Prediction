@@ -80,11 +80,39 @@ public sealed class FlashscoreResultProviderTests
     {
         var target = new Prediction.Entities.Match { HomeTeam = "Crystal Palace", AwayTeam = "Liverpool" };
         string[] row =
-            ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://match"];
+            ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://www.flashscore.info/match/match-id/"];
 
         string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(target, [row], out string? ambiguity);
 
         Assert.Same(row, selected);
         Assert.Null(ambiguity);
+    }
+
+    [Fact]
+    public void InvalidUnrelatedRowsAreReportedWithoutDiscardingValidFixture()
+    {
+        var target = new Prediction.Entities.Match { HomeTeam = "Crystal Palace", AwayTeam = "Liverpool" };
+        string[] valid =
+            ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://www.flashscore.info/match/match-id/"];
+        string[][] rows = [[], ["bad", "", "Away", "", "", "", ""], valid];
+
+        Assert.Equal(2, FlashscoreResultProvider.FixtureRowErrors(rows).Count);
+        Assert.Same(valid, FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out var ambiguity));
+        Assert.Null(ambiguity);
+    }
+
+    [Fact]
+    public void MalformedDuplicateDoesNotMakeAnotherFixtureLookUnique()
+    {
+        var target = new Prediction.Entities.Match { HomeTeam = "Home", AwayTeam = "Away" };
+        string[][] rows =
+        [
+            ["missing-url", "Home", "Away"],
+            ["valid", "Home", "Away", "Finished", "1", "0", "https://www.flashscore.info/match/valid/"]
+        ];
+
+        Assert.Single(FlashscoreResultProvider.FixtureRowErrors(rows));
+        Assert.Null(FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out var ambiguity));
+        Assert.NotNull(ambiguity);
     }
 }

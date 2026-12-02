@@ -33,15 +33,27 @@ stored fixtures. Suggestions are printed to the run logs for manual review and
 never merge, change or settle records. Without this secret, collection behaves
 as before.
 
-The first attempt is at **07:07 Europe/Skopje**, with up to two additional
-attempts at **08:07 and 09:07 local time** if no attempt has succeeded for that
-date. GitHub cron is UTC, so the workflow schedules 05:07 through 08:07 UTC and
-the guard converts each scheduled occurrence to Skopje time, selecting only
-07:07, 08:07 and 09:07. This covers both winter and summer time without shifting
-the local start hour. The guard checks the scheduled occurrence, not the runner's
+The first attempt is at **02:17 UTC**, with up to two additional attempts at
+**03:17 and 04:17 UTC** if no attempt has succeeded for that date. These map to
+03:17/04:17/05:17 Europe/Skopje in winter and 04:17/05:17/06:17 in summer.
+Minute 17 avoids the busiest start-of-hour scheduling period.
+The guard checks the scheduled occurrence, not the runner's
 current hour, so same-day queue delays still execute the intended attempt.
 GitHub can delay, drop or coalesce queued cron jobs; these are retry opportunities,
 not a guaranteed exact-time scheduler.
+
+Vitibet first loads its server-rendered fixture HTML directly, falling back to
+FlareSolverr only after an HTTP failure or a page without fixture rows. Feedinco
+keeps its existing API/browser collection and uses the same HTML fallback when
+browser fixture rows are unavailable. Fallback Feedinco rows must contain a
+fixture URL for the requested date and an explicit supported market tip;
+displayed live scores are never interpreted as predictions. A Sokapedia API 429
+does not prevent recovery from Feedinco's own pages. Empty/blocked pages still
+produce explicit diagnostics and a missing source remains a daily-run failure.
+Flashscore reports malformed result-list rows through the existing partial-result
+failure path while preserving independently verified valid fixtures. Malformed
+duplicates cannot make another candidate look unique; ambiguous fixtures remain
+unresolved. No regulation-time or score-conflict checks are relaxed.
 
 After a completely successful execution, the workflow uploads
 `daily-success-yyyy-MM-dd` with 90-day retention. Before building or scraping,
@@ -113,8 +125,8 @@ database ticket check still prevents repeat ticket creation. Artifacts expire
 after 90 days.
 
 Use **Actions → Daily football automation → Run workflow** to request a manual
-attempt, optionally specifying a target date and count. It shares the same
-three-attempt budget; dispatching again does not reset it.
+attempt, optionally specifying a target date and count. Manual attempts can exceed
+the three-attempt automatic limit, but do not reset saved progress or tickets.
 The target date is frozen by the guard and reused by execution and the marker,
 even if the job subsequently crosses midnight. A queue delay crossing midnight
 before the guard starts uses the new local date; dispatch the intended date

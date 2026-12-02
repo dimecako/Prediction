@@ -10,20 +10,7 @@ from zoneinfo import ZoneInfo
 
 
 LOCAL_ZONE = ZoneInfo("Europe/Skopje")
-SCHEDULE_UTC_HOURS = range(2, 3)
-LOCAL_ATTEMPT_HOURS = range(3, 5)
-
-
-def scheduled_local_hour(schedule, now):
-    if schedule not in {f"0 {hour} * * *" for hour in SCHEDULE_UTC_HOURS}:
-        return None
-    utc_hour = int(schedule.split()[1])
-    scheduled_utc = datetime.combine(
-        now.astimezone(timezone.utc).date(),
-        datetime.min.time(),
-        tzinfo=timezone.utc,
-    ).replace(hour=utc_hour, minute=0)
-    return scheduled_utc.astimezone(LOCAL_ZONE).hour
+SCHEDULE_UTC_HOURS = range(2, 5)
 
 
 def should_run(event_name, schedule, now):
@@ -31,8 +18,8 @@ def should_run(event_name, schedule, now):
         return True
     if event_name != "schedule":
         return False
-    local_hour = scheduled_local_hour(schedule, now)
-    return local_hour in LOCAL_ATTEMPT_HOURS
+    # Match the scheduled occurrence, not the runner's possibly delayed start time.
+    return schedule in {f"17 {hour} * * *" for hour in SCHEDULE_UTC_HOURS}
 
 
 def target_date(value, now):

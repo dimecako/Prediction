@@ -8,6 +8,36 @@ using Newtonsoft.Json;
 
 public partial class ProductionConsensusAggregator
 {
+    private async Task<HtmlDocument?> GetPredictionPageAsync(string url, string rowsXPath, string source)
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            string html = await client.GetStringAsync(url);
+            var document = new HtmlDocument();
+            document.LoadHtml(html);
+            if (document.DocumentNode.SelectNodes(rowsXPath)?.Count > 0)
+            {
+                Console.WriteLine($"[{source}] Direct HTML contains fixture rows.");
+                return document;
+            }
+            Console.WriteLine($"[{source}] Direct HTML contains no fixture rows; trying FlareSolverr.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            Console.WriteLine($"[{source}] Direct HTML failed: {ex.Message}; trying FlareSolverr.");
+        }
+
+        var fallback = await GetPageFromFlareSolverr(url);
+        if (fallback?.DocumentNode.SelectNodes(rowsXPath)?.Count > 0)
+            return fallback;
+
+        Console.WriteLine($"[{source}] Failed to load fixture rows from {url}.");
+        return null;
+    }
+
     private HttpClient CreateFlareSolverrClient()
     {
         var client = new HttpClient

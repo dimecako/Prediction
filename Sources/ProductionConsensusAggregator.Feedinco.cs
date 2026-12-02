@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using HtmlAgilityPack;
 using Microsoft.Playwright;
 using Newtonsoft.Json.Linq;
 using Prediction.Services;
@@ -64,6 +65,12 @@ public partial class ProductionConsensusAggregator
             var count = await rows.CountAsync();
 
             Console.WriteLine($"[Feedinco] DOM rows: {count}");
+
+            if (count == 0)
+            {
+                foreach (var fallback in await ParseFeedincoFallbackAsync(url, "predictions"))
+                    UpsertFeedincoMatch(matches, fallback);
+            }
 
             for (var i = 0; i < count; i++)
             {
@@ -193,6 +200,12 @@ public partial class ProductionConsensusAggregator
         catch (Exception ex)
         {
             Console.WriteLine($"[Feedinco] ERROR: {ex.Message}");
+            if (ex is PlaywrightException)
+            {
+                foreach (var fallback in await ParseFeedincoFallbackAsync(
+                    $"https://www.feedinco.com/predictions/{targetDate}", "predictions"))
+                    UpsertFeedincoMatch(matches, fallback);
+            }
             return matches;
         }
         finally
@@ -455,6 +468,9 @@ public partial class ProductionConsensusAggregator
             var rows = page.Locator("div[itemprop='broadcastOfEvent']");
             var count = await rows.CountAsync();
 
+            if (count == 0)
+                return await ParseFeedincoFallbackAsync(url, "fulltime");
+
             for (var i = 0; i < count; i++)
             {
                 try
@@ -533,6 +549,8 @@ public partial class ProductionConsensusAggregator
         catch (Exception ex)
         {
             Console.WriteLine($"[Feedinco Fulltime] ERROR: {ex.Message}");
+            if (ex is PlaywrightException)
+                return await ParseFeedincoFallbackAsync(url, "fulltime");
         }
 
         return matches;
@@ -556,6 +574,9 @@ public partial class ProductionConsensusAggregator
 
             var rows = page.Locator("div[itemprop='broadcastOfEvent']");
             var count = await rows.CountAsync();
+
+            if (count == 0)
+                return await ParseFeedincoFallbackAsync(url, "btts");
 
             for (var i = 0; i < count; i++)
             {
@@ -620,6 +641,8 @@ public partial class ProductionConsensusAggregator
         catch (Exception ex)
         {
             Console.WriteLine($"[Feedinco BTTS] ERROR: {ex.Message}");
+            if (ex is PlaywrightException)
+                return await ParseFeedincoFallbackAsync(url, "btts");
             return matches;
         }
     }
@@ -642,6 +665,9 @@ public partial class ProductionConsensusAggregator
 
             var rows = page.Locator("div[itemprop='broadcastOfEvent']");
             var count = await rows.CountAsync();
+
+            if (count == 0)
+                return await ParseFeedincoFallbackAsync(url, "overunder");
 
             for (var i = 0; i < count; i++)
             {
@@ -723,8 +749,108 @@ public partial class ProductionConsensusAggregator
         catch (Exception ex)
         {
             Console.WriteLine($"[Feedinco Goals] ERROR: {ex.Message}");
+            if (ex is PlaywrightException)
+                return await ParseFeedincoFallbackAsync(url, "overunder");
             return matches;
         }
+    }
+
+    private async Task<List<SiteMatch>> ParseFeedincoFallbackAsync(string url, string market)
+    {
+        Console.WriteLine($"[Feedinco {market}] Browser fixture rows unavailable; trying HTML fallback.");
+        var document = await GetPredictionPageAsync(url, "//div[@itemprop='broadcastOfEvent']", "Feedinco");
+        if (document == null)
+            return [];
+
+        var matches = ParseFeedincoHtml(document.DocumentNode.OuterHtml,
+            DateOnly.ParseExact(targetDate, "yyyy-MM-dd", CultureInfo.InvariantCulture), market);
+        Console.WriteLine($"[Feedinco {market}] HTML fallback parsed: {matches.Count}");
+        return matches;
+    }
+
+    public static List<SiteMatch> ParseFeedincoHtml(string html, DateOnly date, string market)
+    {
+        string? tipSuffix = market switch
+        {
+            "fulltime" => "_ft_tip",
+            "btts" => "_btts_tip",
+            "overunder" => "_ou_tip",
+            "predictions" => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(market))
+        };
+        var document = new HtmlDocument();
+        document.LoadHtml(html);
+        var rows = document.DocumentNode.SelectNodes("//div[@itemprop='broadcastOfEvent']");
+        if (rows == null || rows.Count == 0)
+            throw new InvalidDataException("Feedinco HTML contains no fixture rows.");
+
+        var matches = new List<SiteMatch>();
+        foreach (var row in rows)
+        {
+            string? fixtureUrl = row.SelectSingleNode(".//meta[@itemprop='url']")
+                ?.GetAttributeValue("content", "");
+            if (fixtureUrl?.Contains($"/predictions/{date:yyyy-MM-dd}/", StringComparison.Ordinal) != true)
+            {
+                Console.WriteLine($"[Feedinco {market}] Row skipped: missing or different fixture date.");
+                continue;
+            }
+
+            string home = CleanHomeTeam(HtmlEntity.DeEntitize(
+                row.SelectSingleNode(".//*[@itemprop='homeTeam']")?.InnerText ?? ""));
+            string away = CleanAwayTeam(HtmlEntity.DeEntitize(
+                row.SelectSingleNode(".//*[@itemprop='awayTeam']")?.InnerText ?? ""));
+            if (string.IsNullOrWhiteSpace(home) || string.IsNullOrWhiteSpace(away))
+            {
+                Console.WriteLine($"[Feedinco {market}] Row skipped: missing fixture teams.");
+                continue;
+            }
+
+            var tipNode = tipSuffix == null
+                ? row.SelectSingleNode(".//div[contains(concat(' ', normalize-space(@class), ' '), ' tips_odds ')]/div[1]")
+                : row.SelectSingleNode($".//*[substring(@id, string-length(@id) - {tipSuffix.Length - 1}) = '{tipSuffix}']");
+            string tip = HtmlEntity.DeEntitize(tipNode?.InnerText ?? "").Trim();
+            var match = new SiteMatch
+            {
+                SiteName = "Feedinco", HomeTeam = home, AwayTeam = away,
+                Tip = "-", Score = "-", Btts = "-", BttsMarket = "-", GoalsMarket = "-"
+            };
+            string normalized = tip.ToUpperInvariant();
+            if (market == "fulltime")
+                match.Tip = normalized switch { "HOME WIN" or "1" => "1", "DRAW" or "X" => "X", "AWAY WIN" or "2" => "2", _ => "-" };
+            else if (market == "btts")
+                match.Btts = match.BttsMarket = normalized.StartsWith("GG") ? "YES" : normalized.StartsWith("NG") ? "NO" : "-";
+            else if (market == "overunder")
+            {
+                var goals = Regex.Match(normalized, @"^(OVER|UNDER|O|U)\s*([123]\.5)(?: GOALS)?$");
+                if (goals.Success)
+                    match.GoalsMarket = $"{goals.Groups[1].Value[0]}{goals.Groups[2].Value}";
+            }
+            else
+                MapFeedincoMarket(match, tip);
+
+            if (match.Tip == "-" && match.BttsMarket == "-" && match.GoalsMarket == "-")
+            {
+                Console.WriteLine($"[Feedinco {market}] {home} vs {away}: unsupported or missing tip '{tip}'.");
+                continue;
+            }
+
+            string chanceXPath = tipSuffix == null
+                ? ".//div[contains(concat(' ', normalize-space(@class), ' '), ' tips_odds ')]"
+                : ".//div[contains(concat(' ', normalize-space(@class), ' '), ' greensm ') or " +
+                    "contains(concat(' ', normalize-space(@class), ' '), ' yellowpercentage ') or " +
+                    "contains(concat(' ', normalize-space(@class), ' '), ' redpercentage ')]";
+            foreach (var chance in row.SelectNodes(chanceXPath) ?? Enumerable.Empty<HtmlNode>())
+            {
+                var percent = Regex.Match(chance.InnerText, @"(?<!\d)(\d{1,3})\s*%");
+                if (percent.Success && int.TryParse(percent.Groups[1].Value, out int value) && value <= 100)
+                {
+                    match.Prob = value;
+                    break;
+                }
+            }
+            matches.Add(match);
+        }
+        return matches;
     }
 
     private static string CleanHomeTeam(string value)

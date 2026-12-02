@@ -35,7 +35,9 @@ public partial class ProductionConsensusAggregator
             Console.WriteLine();
             Console.WriteLine($"[Vitibet] Loading {url}");
 
-            var soup = await GetPageFromFlareSolverr(url);
+            var soup = await GetPredictionPageAsync(url,
+                "//a[contains(concat(' ', normalize-space(@class), ' '), ' livescore-match-row ')]",
+                "Vitibet");
 
             if (soup == null)
             {

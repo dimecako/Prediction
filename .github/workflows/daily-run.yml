@@ -13,8 +13,10 @@ on:
         required: true
         type: string
   schedule:
-    # Run the automatic daily workflow at 02:00 UTC.
-    - cron: "0 2 * * *"
+    # Avoid the busiest minute and retry unfinished work up to twice.
+    - cron: "17 2 * * *"
+    - cron: "17 3 * * *"
+    - cron: "17 4 * * *"
 
 permissions:
   contents: read
@@ -43,7 +45,7 @@ jobs:
         id: source
         run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Select 02:00 UTC attempt unless this date already succeeded
+      - name: Select scheduled attempt unless this date already succeeded
         id: schedule
         env:
           EVENT_NAME: ${{ github.event_name }}

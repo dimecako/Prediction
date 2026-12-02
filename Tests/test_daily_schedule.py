@@ -7,7 +7,7 @@ import runpy
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, time, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -25,12 +25,10 @@ class DailyScheduleTests(unittest.TestCase):
         now = datetime.fromisoformat(timestamp).replace(tzinfo=timezone.utc)
         for hour in range(24):
             with self.subTest(hour=hour):
-                scheduled = datetime.combine(now.date(), time(hour, 0), timezone.utc)
-                expected = (hour == 2 and
-                            3 <= scheduled.astimezone(module.LOCAL_ZONE).hour <= 4)
+                expected = hour in (2, 3, 4)
                 self.assertEqual(
                     expected,
-                    module.should_run("schedule", f"0 {hour} * * *", now),
+                    module.should_run("schedule", f"17 {hour} * * *", now),
                 )
 
     def test_winter_with_hours_of_delay(self):
@@ -53,20 +51,22 @@ class DailyScheduleTests(unittest.TestCase):
         self.assertFalse(module.should_run("push", "", now))
         self.assertFalse(module.should_run("schedule", "0 11 * * *", now))
         self.assertFalse(module.should_run("schedule", "7 7 * * *", now))
+        self.assertFalse(module.should_run("schedule", "0 2 * * *", now))
+        self.assertFalse(module.should_run("schedule", "18 2 * * *", now))
 
-    def test_workflow_crons_cover_local_attempts_in_both_seasons(self):
+    def test_workflow_crons_cover_three_utc_attempts_in_both_seasons(self):
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" /
                     "daily-run.yml").read_text(encoding="utf-8")
         crons = re.findall(r'cron: "([^"]+)"', workflow)
-        self.assertEqual(["0 2 * * *"], crons)
+        self.assertEqual(["17 2 * * *", "17 3 * * *", "17 4 * * *"], crons)
         winter = datetime.fromisoformat("2026-11-06T16:37:00+00:00")
         summer = datetime.fromisoformat("2026-07-15T16:37:00+00:00")
         self.assertEqual(
-            [True],
+            [True, True, True],
             [module.should_run("schedule", cron, winter) for cron in crons],
         )
         self.assertEqual(
-            [True],
+            [True, True, True],
             [module.should_run("schedule", cron, summer) for cron in crons],
         )
 
@@ -78,7 +78,7 @@ class DailyScheduleTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 module.target_date(invalid, now)
 
-    def plan(self, event="schedule", schedule="0 2 * * *", requested="", artifacts=None,
+    def plan(self, event="schedule", schedule="17 2 * * *", requested="", artifacts=None,
              status="completed", conclusion="success", path=".github/workflows/daily-run.yml"):
         calls = []
 
@@ -102,13 +102,16 @@ class DailyScheduleTests(unittest.TestCase):
     def artifact(self, name="daily-success-2026-11-02", expired=False):
         return {"name": name, "expired": expired, "workflow_run": {"id": 123}}
 
-    def test_two_utc_attempt_is_eligible_without_a_success_record(self):
-        (run, target, _), _ = self.plan(schedule="0 2 * * *")
-        self.assertTrue(run)
-        self.assertEqual("2026-11-02", target)
+    def test_each_utc_attempt_is_eligible_without_a_success_record(self):
+        for hour in (2, 3, 4):
+            with self.subTest(hour=hour):
+                (run, target, _), _ = self.plan(schedule=f"17 {hour} * * *")
+                self.assertTrue(run)
+                self.assertEqual("2026-11-02", target)
 
     def test_successful_manual_or_scheduled_execution_blocks_all_later_attempts(self):
-        for event, schedule in [("schedule", "0 2 * * *"),
+        for event, schedule in [("schedule", "17 2 * * *"),
+                ("schedule", "17 3 * * *"), ("schedule", "17 4 * * *"),
                 ("workflow_dispatch", "")]:
             with self.subTest(event=event, schedule=schedule):
                 (run, _, message), _ = self.plan(
@@ -305,7 +308,7 @@ class DailyScheduleTests(unittest.TestCase):
 
         with self.assertRaises(HTTPError):
             module.plan_run(
-                "schedule", "0 2 * * *", "", datetime.fromisoformat("2026-11-02T02:00:00+00:00"),
+                "schedule", "17 2 * * *", "", datetime.fromisoformat("2026-11-02T02:17:00+00:00"),
                 "owner/repo", "test-token", "https://api.github.com", request,
             )
 

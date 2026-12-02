@@ -71,12 +71,8 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
                     row.querySelector("a.eventRowLink")?.href || ""
                 ])
                 """);
-            if (rows.Any(row => row.Length != 7 || string.IsNullOrWhiteSpace(row[0]) ||
-                    string.IsNullOrWhiteSpace(row[1]) || string.IsNullOrWhiteSpace(row[2])))
-                throw new JsonException("Flashscore result list contains an invalid fixture row.");
-
             var results = new List<ExternalMatchResult>();
-            var errors = new List<string>();
+            var errors = FixtureRowErrors(rows).ToList();
             foreach (var target in matches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -152,15 +148,27 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
         }
     }
 
+    public static IReadOnlyList<string> FixtureRowErrors(IReadOnlyCollection<string[]> rows) =>
+        rows.Select((row, index) => (row, index))
+            .Where(item => !IsValidFixtureRow(item.row))
+            .Select(item => $"Result-list row {item.index + 1}: invalid fixture identity or detail URL.")
+            .ToList();
+
+    private static bool IsValidFixtureRow(string[] row) =>
+        row.Length == 7 && !string.IsNullOrWhiteSpace(row[0]) &&
+        !string.IsNullOrWhiteSpace(row[1]) && !string.IsNullOrWhiteSpace(row[2]) &&
+        Uri.TryCreate(row[6], UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https";
+
     public static string[]? SelectUniqueFixtureRow(
         Prediction.Entities.Match target, IReadOnlyCollection<string[]> rows, out string? ambiguity)
     {
-        var matching = rows.Where(row => row.Length == 7 &&
+        var matching = rows.Where(row => row.Length >= 3 &&
             TeamNameMatcher.SameFixture(target.HomeTeam, target.AwayTeam, row[1], row[2])).ToList();
         ambiguity = matching.Count > 1
             ? $"{target.HomeTeam} vs {target.AwayTeam}: multiple Flashscore fixtures matched."
             : null;
-        return matching.Count == 1 ? matching[0] : null;
+        return matching.Count == 1 && IsValidFixtureRow(matching[0]) ? matching[0] : null;
     }
 
     public static ExternalMatchResult ParseVerifiedMatch(
