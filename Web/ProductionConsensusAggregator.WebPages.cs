@@ -42,6 +42,10 @@ public partial class Program
                 <h2>{{Prediction.Web.DatabaseReportPages.Text(language, "Performance & ROI")}}</h2>
                 <p>{{Prediction.Web.DatabaseReportPages.Text(language, "Review simulated returns across dates and ticket strategies.")}}</p>
               </a>
+              <a class="card feature" href="/daily-weighted?lang={{DatabaseReportPages.LanguageCode(language)}}">
+                <h2>{{DatabaseReportPages.Text(language, "Weighted Daily")}}</h2>
+                <p>{{DatabaseReportPages.Text(language, "Compare regular and source-weighted Daily simulations.")}}</p>
+              </a>
               <a class="card feature" href="/leagues?lang={{Prediction.Web.DatabaseReportPages.LanguageCode(language)}}">
                 <span class="icon" aria-hidden="true">◎</span>
                 <h2>{{Prediction.Web.DatabaseReportPages.Text(language, "League insights")}}</h2>

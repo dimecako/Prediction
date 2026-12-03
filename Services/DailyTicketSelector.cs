@@ -25,6 +25,7 @@ public sealed record DailyTicketSelection(
 {
     public IReadOnlyList<LeagueDiagnosis> LeagueDiagnoses { get; init; } = [];
     public bool NoSelection { get; init; }
+    internal IReadOnlyList<DailyTicketPick> RankedCandidates { get; init; } = [];
 }
 
 public static class DailyTicketSelector
@@ -246,7 +247,7 @@ public static class DailyTicketSelector
         }
 
         int excluded = unique.Count(pair => !LeagueTicketSelector.IsAllowedLeague(pair.Match.League));
-        var ranked = Rank(eligible);
+        var ranked = Rank(eligible).ToList();
         IReadOnlyList<DailyTicketPick> picks =
             LeagueTicketSelector.SelectAllowedLeagues(ranked, count, p => p.League);
         var targetMatches = matches.Where(match => match.MatchDate == date).ToList();
@@ -255,6 +256,7 @@ public static class DailyTicketSelector
                 .Any(s => s.PredictedResult is "1" or "X" or "2"));
         return new(picks, rejections, unique.Count, paired.Count - unique.Count, eligible.Count, excluded)
         {
+            RankedCandidates = ranked,
             LeagueDiagnoses = LeagueTicketSelector.Diagnose(unique
                 .Where(pair => pair.Offer.KickoffUtc > nowUtc).Select(pair => pair.Match.League)),
             NoSelection = (picks.Count == 0 && calibration != null &&
@@ -266,12 +268,15 @@ public static class DailyTicketSelector
         };
     }
 
-    private static IOrderedEnumerable<DailyTicketPick> Rank(IEnumerable<DailyTicketPick> picks) =>
+    internal static IOrderedEnumerable<DailyTicketPick> Rank(IEnumerable<DailyTicketPick> picks,
+        Func<DailyTicketPick, double>? weightedSupport = null) =>
         picks.OrderByDescending(p => p.HistoricalLower)
             .ThenByDescending(p => p.HistoricalAccuracy)
             .ThenByDescending(p => p.HistoricalSample)
-            .ThenByDescending(p => p.CombinedConfidence)
-            .ThenByDescending(p => p.Agreement)
+            .ThenByDescending(p => weightedSupport == null ? p.CombinedConfidence :
+                (weightedSupport(p) * 100.0 + (p.MlProbability.HasValue
+                    ? p.MlProbability.Value * 100.0 : p.SourceProbability ?? 0.0)) / 2.0)
+            .ThenByDescending(p => weightedSupport?.Invoke(p) ?? p.Agreement)
             .ThenByDescending(p => p.MatchingVotes)
             .ThenBy(p => p.Odds)
             .ThenBy(p => p.Fixture, StringComparer.Ordinal);

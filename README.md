@@ -152,6 +152,7 @@ Authenticated read-only web pages:
 - `/tickets/ID`: frozen selections, evidence, current FT/HT scores and pending
   reasons.
 - `/performance`: simulated stake, profit and ROI by mode.
+- `/daily-weighted`: paired Daily ranking comparison, with results and replaced picks by date.
 - `/leagues`: strict pre-date consensus accuracy by league and market.
 
 Opening these pages does not scrape sources or generate new tickets. The
@@ -400,6 +401,9 @@ Both `daily-run` and `tickets.ps1` include this command.
 
 ### Prospective paired FT comparison (simulation only)
 
+For the mixed Daily source-weight ranking experiment, see
+[Daily weighted shadow](#daily-weighted-shadow-simulation-only).
+
 ```powershell
 dotnet run --no-build -- ticket-ft-shadow 2026-11-07 15
 dotnet run --no-build -- ticket-ft-shadow-report
@@ -480,6 +484,33 @@ EV = historical accuracy x odds - 1; picks with EV > 0
 are ranked first. `safe` ranks by safety only. The chance shown is measured
 history, not a guarantee; combined chance assumes independent matches, and EV is
 optimistic because accuracy is averaged per signal, not per league.
+
+### Daily weighted shadow (simulation only)
+
+```powershell
+dotnet run -- daily-weighted-shadow 2026-12-04 15
+dotnet run -- daily-weighted-shadow-report
+dotnet run -- daily-weighted-shadow-report 2026-12-04 2026-12-31
+```
+
+`daily-run` captures the comparison after collecting target predictions, then
+prints the report. You can also capture manually for a current/future Skopje
+date after collecting predictions and before kickoff. Both arms share one Maxbet fetch, the same eligible
+fixtures and market picks, and the same number of selections (up to the
+requested count). The challenger only replaces equal-vote agreement in the
+Daily ranking tiebreakers with weighted support; historical priority, market
+choices per fixture, source-coverage gates, odds and league rules stay the same.
+Weights use `(correct + 5) / (graded + 10)` separately for 1X2, BTTS and the
+Daily Over/Under 2.5 signal, from prepared prematch history available before the
+target date. An untrained source/market has weight 0.5. Combo support uses the
+same underlying market signals as the baseline, not a joint win probability.
+
+The existing `AddFtShadowRuns` table stores a separate, once-per-date
+`daily-weighted-source-v1` capture; reruns reuse it and old dates are not
+backfilled. The active ticket variants and their rules are unchanged. The web
+dashboard links to the read-only `/daily-weighted` section. Both reports use stored
+results only and compares replaced picks, whole-ticket hit rate, combined odds
+and simulated accumulator ROI. Pending results are not counted as misses.
 
 ### Phase 9: simulated ticket tracking, ROI and leagues
 

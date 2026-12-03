@@ -128,18 +128,25 @@ public static class FtShadowEvaluation
     }
 
     public static Task<FtShadowRun?> FindAsync(FootballDbContext db, DateOnly date) =>
-        db.FtShadowRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Experiment == Experiment && r.MatchDate == date);
+        FindAsync(db, date, Experiment);
+
+    internal static Task<FtShadowRun?> FindAsync(FootballDbContext db, DateOnly date, string experiment) =>
+        db.FtShadowRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Experiment == experiment && r.MatchDate == date);
 
     public static async Task<(FtShadowRun Run, bool Created)> SaveAsync(FootballDbContext db, FtShadowCapture capture)
     {
         var existing = await FindAsync(db, capture.Date);
         if (existing != null) return (existing, false);
         Validate(capture);
-        var run = new FtShadowRun
+        return await SaveFrozenAsync(db, new FtShadowRun
         {
             Experiment = capture.Experiment, MatchDate = capture.Date, CapturedAtUtc = capture.CapturedAtUtc,
             RequestedCount = capture.RequestedCount, FrozenJson = JsonSerializer.Serialize(capture)
-        };
+        });
+    }
+
+    internal static async Task<(FtShadowRun Run, bool Created)> SaveFrozenAsync(FootballDbContext db, FtShadowRun run)
+    {
         db.FtShadowRuns.Add(run);
         try
         {
@@ -153,7 +160,7 @@ public static class FtShadowEvaluation
         })
         {
             db.ChangeTracker.Clear();
-            return (await FindAsync(db, capture.Date) ??
+            return (await FindAsync(db, run.MatchDate, run.Experiment) ??
                 throw new InvalidOperationException("Concurrent shadow run disappeared."), false);
         }
     }

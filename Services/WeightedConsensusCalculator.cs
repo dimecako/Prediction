@@ -80,7 +80,23 @@ public static class WeightedConsensusCalculator
 
     public static IReadOnlyList<SourceMarketWeight> BuildWeights(
         IEnumerable<Match> history,
-        DateOnly predictionDate)
+        DateOnly predictionDate) =>
+        BuildWeights(history, predictionDate, GetEligiblePredictions);
+
+    internal static IReadOnlyList<SourceMarketWeight> BuildDailyWeights(
+        IEnumerable<Match> preparedHistory, DateOnly predictionDate) =>
+        BuildWeights(preparedHistory, predictionDate, match =>
+            CalibrationAnalyzer.LatestPerSource(match).Select(snapshot => new PredictionSnapshot
+            {
+                Source = snapshot.Source.Trim(),
+                PredictedResult = snapshot.PredictedResult,
+                Btts = snapshot.Btts,
+                Goals = ProductionConsensusAggregator.NormalizeGoalsTo25(snapshot.Goals)
+            }));
+
+    private static IReadOnlyList<SourceMarketWeight> BuildWeights(
+        IEnumerable<Match> history, DateOnly predictionDate,
+        Func<Match, IEnumerable<PredictionSnapshot>> predictions)
     {
         DateTime cutoff = GetCutoffUtc(predictionDate);
         var grades = new List<(string Source, ConsensusMarket Market, bool Correct)>();
@@ -92,7 +108,7 @@ public static class WeightedConsensusCalculator
                 match.Result.CollectedAtUtc >= cutoff)
                 continue;
 
-            foreach (var prediction in GetEligiblePredictions(match))
+            foreach (var prediction in predictions(match))
             {
                 var grade = PredictionGrader.Grade(prediction, match.Result);
                 AddGrade(prediction.Source, ConsensusMarket.Result, grade.CorrectResult);

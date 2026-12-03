@@ -8,6 +8,42 @@ namespace Prediction.Tests;
 
 public sealed class DatabaseReportPagesTests
 {
+    [Fact]
+    public void WeightedDailyShowsDifferentOutcomesAndEncodesReplacedFixtures()
+    {
+        var date = new DateOnly(2026, 12, 4);
+        var captured = date.ToDateTime(new TimeOnly(8, 0), DateTimeKind.Utc);
+        var baseline = new DailyWeightedPick(1, "<Removed FC>", captured.AddHours(1), "1X2", "1", "", 2m, 0.75, 0.7);
+        var challenger = baseline with { MatchId = 2, Fixture = "Added & FC", WeightedSupport = 0.8 };
+        var run = new DailyWeightedCapture(date, captured, 1, 2, [], [baseline], [challenger]);
+        var report = DailyWeightedShadow.Analyze([run], new Dictionary<long, MatchResult>
+        {
+            [2] = new() { HomeGoals = 1, Result = "1" }
+        });
+
+        var html = DatabaseReportPages.DailyWeighted(date, date, report, UiLanguage.Macedonian);
+        var document = new HtmlDocument();
+        document.LoadHtml(html);
+        Assert.Contains("Пондериран Daily", document.DocumentNode.SelectSingleNode("//h1").InnerText);
+        var summary = document.DocumentNode.SelectNodes("//table")[0];
+        Assert.Equal("1", summary.SelectSingleNode("./tr[2]/td[5]").InnerText);
+        Assert.Equal("1", summary.SelectSingleNode("./tr[3]/td[3]").InnerText);
+        Assert.Equal("100.0 %", summary.SelectSingleNode("./tr[3]/td[8]").InnerText);
+        Assert.Contains("&lt;Removed FC&gt;", html);
+        Assert.Contains("Added &amp; FC", html);
+        Assert.DoesNotContain("<Removed FC>", html);
+    }
+
+    [Fact]
+    public void WeightedDailyEmptyRangeDoesNotDisplaySyntheticStatistics()
+    {
+        var date = new DateOnly(2026, 12, 4);
+        string html = DatabaseReportPages.DailyWeighted(date, date, new([]), UiLanguage.English);
+
+        Assert.Contains("No saved Daily comparisons in this range.", html);
+        Assert.DoesNotContain("<table>", html);
+    }
+
     [Theory]
     [InlineData(null, UiLanguage.Macedonian)]
     [InlineData("", UiLanguage.Macedonian)]

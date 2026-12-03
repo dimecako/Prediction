@@ -63,7 +63,7 @@ public sealed class DailyAutomationTests
             steps.Take(4).Select(s => s.Args[0]));
         Assert.Equal(Target.AddDays(-1).ToString("yyyy-MM-dd"), steps[0].Args[1]);
         Assert.Equal(Target.AddDays(-2).ToString("yyyy-MM-dd"), steps[2].Args[1]);
-        Assert.Equal(11, steps.Count);
+        Assert.Equal(13, steps.Count);
         Assert.Equal([Target.ToString("yyyy-MM-dd")], steps[4].Args);
         Assert.Equal([
             "daily-ticket 2026-11-01 15",
@@ -89,6 +89,14 @@ public sealed class DailyAutomationTests
             steps[^1].Dependencies);
         Assert.All(steps.Where(s => s.Args[0] == "collect-results"),
             s => Assert.Contains(s.CheckpointKey, steps[^1].Dependencies));
+        var weighted = Assert.Single(steps, s => s.Args[0] == "daily-weighted-shadow");
+        Assert.Equal(["daily-weighted-shadow", "2026-11-01", "15"], weighted.Args);
+        Assert.Equal([steps[4].CheckpointKey], weighted.Dependencies);
+        Assert.Null(DailyRunPlan.TicketMode(weighted));
+        var weightedReport = Assert.Single(steps, s => s.Args[0] == "daily-weighted-shadow-report");
+        Assert.True(weightedReport.IsReport);
+        Assert.Equal(steps.Where(s => s.Args[0] == "collect-results").Select(s => s.CheckpointKey)
+            .Append(weighted.CheckpointKey), weightedReport.Dependencies);
     }
 
     [Theory]
@@ -114,7 +122,7 @@ public sealed class DailyAutomationTests
         var yesterday = Target.AddDays(-1).ToString("yyyy-MM-dd");
         Assert.Equal([yesterday], steps.Where(s => s.Args[0] == "collect-results").Select(s => s.Args[1]));
         Assert.Equal(["ticket-report", yesterday, yesterday], steps[1].Args);
-        Assert.Equal(9, steps.Count);
+        Assert.Equal(11, steps.Count);
     }
 
     [Fact]

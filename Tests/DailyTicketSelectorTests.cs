@@ -10,6 +10,83 @@ public sealed class DailyTicketSelectorTests
     private static readonly DateTime Now = new(2030, 1, 1, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void WeightedShadowSwapsEquallyQualifiedPicksWithoutChangingCountOrPrice()
+    {
+        var first = WithVotes(Fixture(1), ("A", "X"), ("B", "1"), ("C", "1"), ("D", "1"));
+        var second = WithVotes(Fixture(2), ("A", "1"), ("B", "1"), ("C", "1"), ("D", "X"));
+        var historical = WithVotes(Fixture(3), ("a", "1"), ("d", "X"));
+        historical.MatchDate = Date.AddDays(-2);
+        historical.KickoffUtc = Now.AddDays(-2).AddHours(2);
+        historical.Result = new() { HomeGoals = 1, AwayGoals = 0, Result = "1", CollectedAtUtc = Now.AddDays(-1) };
+        foreach (var snapshot in historical.PredictionSnapshots)
+        {
+            snapshot.CapturedAtUtc = Now.AddDays(-2);
+            snapshot.Btts = snapshot.Source == "a" ? "YES" : "NO";
+        }
+        var late = WithVotes(Fixture(4), ("A", "X"), ("D", "1"));
+        late.MatchDate = historical.MatchDate;
+        late.KickoffUtc = historical.KickoffUtc;
+        late.Result = new() { HomeGoals = 1, AwayGoals = 0, Result = "1", CollectedAtUtc = Now };
+        foreach (var snapshot in late.PredictionSnapshots)
+            snapshot.CapturedAtUtc = Now.AddDays(-2);
+        var started = WithVotes(Fixture(5), ("A", "1"), ("B", "1"), ("C", "1"), ("D", "1"));
+
+        var capture = DailyWeightedShadow.Capture([first, second, started],
+            [Offer(first), Offer(second), Offer(started) with { KickoffUtc = Now }],
+            Date, Now, 1, [historical, late], _ => { });
+
+        Assert.Equal(2, capture.EligibleCount);
+        var before = Assert.Single(capture.Baseline);
+        var after = Assert.Single(capture.Challenger);
+        Assert.Equal(first.Id, before.MatchId);
+        Assert.Equal(second.Id, after.MatchId);
+        Assert.Equal(before.Agreement, after.Agreement);
+        Assert.Equal(1.8m, after.Odds);
+        Assert.Equal(before.Odds, after.Odds);
+        Assert.True(after.WeightedSupport > before.WeightedSupport);
+        Assert.Equal(4, capture.Weights.Count);
+        Assert.Contains(new SourceMarketWeight("a", ConsensusMarket.Result, 1, 1), capture.Weights);
+        Assert.Contains(new SourceMarketWeight("a", ConsensusMarket.Btts, 0, 1), capture.Weights);
+        Assert.Contains(new SourceMarketWeight("d", ConsensusMarket.Result, 0, 1), capture.Weights);
+        Assert.Contains(new SourceMarketWeight("d", ConsensusMarket.Btts, 1, 1), capture.Weights);
+
+        var lines = new List<string>();
+        DailyWeightedShadow.WriteReport([capture], new Dictionary<long, MatchResult>
+        {
+            [second.Id] = new() { HomeGoals = 1, AwayGoals = 0, Result = "1" }
+        }, lines.Add);
+        Assert.Contains(lines, line => line.Contains("[DAILY-WEIGHTED baseline] Tickets=1 Won=0 Lost=0 Pending=1"));
+        Assert.Contains(lines, line => line.Contains("[DAILY-WEIGHTED weighted] Tickets=1 Won=1 Lost=0 Pending=0"));
+        Assert.Contains(lines, line => line.Contains("[DAILY-WEIGHTED added] Picks=1 Won=1 Lost=0 Pending=0"));
+        Assert.Equal([Date], DailyRunPlan.PendingWeightedDates([capture], new Dictionary<long, MatchResult>
+        {
+            [first.Id] = new() { HomeGoals = 1, Result = "1" }
+        }, Date.AddDays(2)));
+        Assert.Empty(DailyRunPlan.PendingWeightedDates([capture], new Dictionary<long, MatchResult>(), Date.AddDays(3)));
+    }
+
+    [Fact]
+    public void WeightedShadowWithoutTrainedSourcesPreservesBaselineAndDoesNotFillShortTickets()
+    {
+        var match = Fixture(1);
+        var capture = DailyWeightedShadow.Capture([match], [Offer(match)], Date, Now, 15, [], _ => { });
+
+        Assert.Empty(capture.Weights);
+        var pick = Assert.Single(capture.Baseline);
+        Assert.Equal(pick, Assert.Single(capture.Challenger));
+        Assert.Equal(pick.Agreement, pick.WeightedSupport);
+    }
+
+    private static Match WithVotes(Match match, params (string Source, string Pick)[] votes)
+    {
+        match.PredictionSnapshots = votes.Select(v => new PredictionSnapshot
+        {
+            Source = v.Source, PredictedResult = v.Pick, Confidence = .75, CapturedAtUtc = Now
+        }).ToList();
+        return match;
+    }
+
+    [Fact]
     public void DailyAndFixedDoNotSelectWithoutExactHistory()
     {
         var match = Fixture(1);

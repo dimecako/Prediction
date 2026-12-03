@@ -48,6 +48,15 @@ public static class DatabaseReportEndpoints
             return TypedResults.Content(await reports.PerformanceAsync(from, to, language, ct), "text/html; charset=utf-8");
         }).WithSummary("Read simulated ticket profit and ROI");
 
+        app.MapGet("/daily-weighted", async Task<Results<ContentHttpResult, ProblemHttpResult>> (
+            HttpContext context, IDatabaseReportService reports, CancellationToken ct) =>
+        {
+            if (!TryRange(context, out var from, out var to))
+                return InvalidQuery(context);
+            var language = DatabaseReportPages.ParseLanguage(context.Request.Query["lang"]);
+            return TypedResults.Content(await reports.DailyWeightedAsync(from, to, language, ct), "text/html; charset=utf-8");
+        }).WithSummary("Compare regular and source-weighted Daily simulations");
+
         app.MapGet("/leagues", async Task<Results<ContentHttpResult, ProblemHttpResult>> (
             HttpContext context, IDatabaseReportService reports, CancellationToken ct) =>
         {

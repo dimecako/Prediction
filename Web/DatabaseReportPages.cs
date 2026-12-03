@@ -30,6 +30,24 @@ public static class DatabaseReportPages
             "Predictions" => "Прогнози",
             "Tickets" => "Тикети",
             "Performance" => "Успешност",
+            "Weighted Daily" => "Пондериран Daily",
+            "Compare regular and source-weighted Daily simulations." =>
+                "Спореди ги стандардната и пондерираната Daily симулација.",
+            "Same eligible picks and prices in both simulations. Only source agreement in ranking is weighted. Active tickets are unchanged." =>
+                "Двете симулации користат исти кандидати и квоти. Само согласувањето на изворите при рангирањето е пондерирано. Активните тикети не се менуваат.",
+            "Pending tickets are excluded from ROI; pending picks are excluded from hit rate." =>
+                "Тикетите во тек се исклучени од ROI, а изборите во тек од процентот на погодок.",
+            "No saved Daily comparisons in this range." => "Нема зачувани Daily споредби во овој период.",
+            "Regular ranking" => "Стандардно рангирање",
+            "Source-weighted ranking" => "Рангирање со тежини на извори",
+            "Hit rate" => "Процент на погодок",
+            "Average odds" => "Просечен коефициент",
+            "Replaced picks" => "Заменети избори",
+            "Removed by weighting" => "Отстранети со пондерирањето",
+            "Added by weighting" => "Додадени со пондерирањето",
+            "Daily comparisons" => "Споредби по ден",
+            "No eligible picks" => "Нема квалификувани избори",
+            "No pick changes" => "Нема промени во изборите",
             "Leagues" => "Лиги",
             "Main navigation" => "Главна навигација",
             "Match intelligence" => "Натпреварувачка аналитика",
@@ -247,6 +265,7 @@ public static class DatabaseReportPages
         <header class="topbar"><a class="brand" href="/?lang={{{langCode}}}"><span class="brand-mark">⚽</span><span>FOOTBALL AI<small>{{{Encode(Text(language, "Match intelligence"))}}}</small></span></a>
         <nav aria-label="{{{Encode(Text(language, "Main navigation"))}}}"><a href="/?lang={{{langCode}}}">{{{Encode(Text(language, "Overview"))}}}</a><a href="/predictions?lang={{{langCode}}}">{{{Encode(Text(language, "Predictions"))}}}</a>
         <a href="/tickets?lang={{{langCode}}}">{{{Encode(Text(language, "Tickets"))}}}</a><a href="/performance?lang={{{langCode}}}">{{{Encode(Text(language, "Performance"))}}}</a>
+        <a href="/daily-weighted?lang={{{langCode}}}">{{{Encode(Text(language, "Weighted Daily"))}}}</a>
         <a href="/leagues?lang={{{langCode}}}">{{{Encode(Text(language, "Leagues"))}}}</a>
         <span class="language-switch"><a lang="en" href="?lang=en">EN</a><a lang="mk" href="?lang=mk">MK</a></span></nav></header>
         {{{(showNotice ? $"<p class=\"notice\"><strong>{Encode(Text(language, "SIMULATION ONLY"))}</strong><span>{Encode(Text(language, "1 unit is staked on the whole ticket; these are not actual payments. Source probabilities are not calibrated ticket probabilities. Pages display stored records only and do not collect or generate tickets."))}</span></p>" : "")}}}
@@ -392,6 +411,107 @@ public static class DatabaseReportPages
             body.Append($"<p>{Text(language, "Kickoff UTC:")} {Encode(selection.KickoffUtc.ToString("u"))}</p></details></td></tr>");
         }
         return Page($"{Text(language, "Ticket")} #{settlement.Ticket.Id}", body.Append("</table></div>").ToString(), language: language);
+    }
+
+    public static string DailyWeighted(DateOnly from, DateOnly to, DailyWeightedReport report, UiLanguage language)
+    {
+        string T(string key) => Text(language, key);
+        var body = new StringBuilder(RangeForm(from, to, language));
+        Paragraph("Same eligible picks and prices in both simulations. Only source agreement in ranking is weighted. Active tickets are unchanged.");
+        if (report.Days.Count == 0)
+        {
+            Paragraph("No saved Daily comparisons in this range.");
+            return Page("Weighted Daily", body.ToString(), language: language);
+        }
+
+        Paragraph("Pending tickets are excluded from ROI; pending picks are excluded from hit rate.");
+        Header("Mode", "Tickets", "Won count", "Lost count", "Pending", "Hit rate", "Average odds", "ROI");
+        Arm("Regular ranking", report.Baseline);
+        Arm("Source-weighted ranking", report.Challenger);
+        body.Append("</table></div>");
+
+        body.Append("<h2>").Append(Encode(T("Replaced picks"))).Append("</h2>");
+        Header("Mode", "Picks", "Won count", "Lost count", "Pending", "Hit rate");
+        Swaps("Removed by weighting", report.Removed);
+        Swaps("Added by weighting", report.Added);
+        body.Append("</table></div>");
+
+        body.Append("<h2>").Append(Encode(T("Daily comparisons"))).Append("</h2>");
+        Header("Date", "Picks", "Regular ranking", "Source-weighted ranking", "Replaced picks");
+        foreach (var day in report.Days.OrderByDescending(day => day.Date))
+        {
+            body.Append("<tr>");
+            Cell(body, day.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Cell(body, $"{day.Baseline?.Selections.Count ?? 0}/{day.RequestedCount}");
+            Cell(body, Outcome(day.Baseline));
+            Cell(body, Outcome(day.Challenger));
+            body.Append("<td>");
+            if (day.Removed.Count == 0)
+                body.Append(Encode(T("No pick changes")));
+            else
+            {
+                body.Append("<details><summary>").Append(day.Removed.Count).Append("</summary>");
+                Details("Removed by weighting", day.Removed);
+                Details("Added by weighting", day.Added);
+                body.Append("</details>");
+            }
+            body.Append("</td></tr>");
+        }
+        return Page("Weighted Daily", body.Append("</table></div>").ToString(), language: language);
+
+        void Paragraph(string key) => body.Append("<p>").Append(Encode(T(key))).Append("</p>");
+
+        void Header(params string[] labels)
+        {
+            body.Append("<div class='scroll'><table><tr>");
+            foreach (string label in labels)
+                body.Append("<th scope='col'>").Append(Encode(T(label))).Append("</th>");
+            body.Append("</tr>");
+        }
+
+        void Row(params object[] values)
+        {
+            body.Append("<tr>");
+            foreach (object value in values)
+                Cell(body, value);
+            body.Append("</tr>");
+        }
+
+        string Format(decimal? value, string format) =>
+            value?.ToString(format, CultureInfo.InvariantCulture) ?? T("n/a");
+
+        string HitRate(int won, int lost) => Format(won + lost > 0 ? (decimal)won / (won + lost) : null, "P1");
+
+        void Arm(string label, IEnumerable<TicketSettlement> arm)
+        {
+            var rows = arm.ToList();
+            var totals = TicketPerformanceAnalyzer.Summarize(rows);
+            Row(T(label), totals.Total, totals.Won, totals.Lost, totals.Pending, HitRate(totals.Won, totals.Lost),
+                Format(rows.Count > 0 ? rows.Average(r => r.CombinedOdds) : null, "F4"), Format(totals.Roi, "P1"));
+        }
+
+        void Swaps(string label, IEnumerable<SettledSelection> picks)
+        {
+            var rows = picks.ToList();
+            int won = rows.Count(p => p.Correct == true), lost = rows.Count(p => p.Correct == false);
+            Row(T(label), rows.Count, won, lost, rows.Count - won - lost, HitRate(won, lost));
+        }
+
+        string Outcome(TicketSettlement? ticket) => ticket == null
+            ? T("No eligible picks") : $"{T(ticket.Status.ToString())} · {Format(ticket.CombinedOdds, "F4")}";
+
+        void Details(string label, IReadOnlyList<SettledSelection> picks)
+        {
+            body.Append("<strong>").Append(Encode(T(label))).Append("</strong><ul>");
+            foreach (var row in picks)
+            {
+                var pick = row.Selection;
+                body.Append("<li>").Append(Encode($"{pick.Fixture} | {pick.Market}/{pick.Pick} | " +
+                    $"{Format(pick.Odds, "F2")} | {T(row.Correct == true ? "Won" : row.Correct == false ? "Lost" : "Pending")}"))
+                    .Append("</li>");
+            }
+            body.Append("</ul>");
+        }
     }
 
     public static string RangeForm(DateOnly from, DateOnly to, UiLanguage language = UiLanguage.English) => $"""
