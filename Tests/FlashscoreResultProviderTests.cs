@@ -69,10 +69,12 @@ public sealed class FlashscoreResultProviderTests
             ["second", "Sporting CP B", "Amarante", "Finished", "0", "0", "https://second"]
         ];
 
-        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out string? ambiguity);
+        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(
+            target, rows, out string? ambiguity, out var error);
 
         Assert.Null(selected);
         Assert.Equal("Sporting CP B vs Amarante: multiple Flashscore fixtures matched.", ambiguity);
+        Assert.Null(error);
     }
 
     [Fact]
@@ -82,23 +84,46 @@ public sealed class FlashscoreResultProviderTests
         string[] row =
             ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://www.flashscore.info/match/match-id/"];
 
-        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(target, [row], out string? ambiguity);
+        string[]? selected = FlashscoreResultProvider.SelectUniqueFixtureRow(
+            target, [row], out string? ambiguity, out var error);
 
         Assert.Same(row, selected);
         Assert.Null(ambiguity);
+        Assert.Null(error);
     }
 
     [Fact]
-    public void InvalidUnrelatedRowsAreReportedWithoutDiscardingValidFixture()
+    public void InvalidUnrelatedRowsDoNotCauseTargetedCollectionErrors()
     {
         var target = new Prediction.Entities.Match { HomeTeam = "Crystal Palace", AwayTeam = "Liverpool" };
         string[] valid =
             ["match-id", "Crystal Palace", "Liverpool", "Finished", "1", "3", "https://www.flashscore.info/match/match-id/"];
-        string[][] rows = [[], ["bad", "", "Away", "", "", "", ""], valid];
+        string[][] rows =
+        [
+            [],
+            ["bad", "", "Away", "", "", "", ""],
+            ["other", "Chelsea", "Everton", "Finished", "1", "0", ""],
+            valid
+        ];
 
-        Assert.Equal(2, FlashscoreResultProvider.FixtureRowErrors(rows).Count);
-        Assert.Same(valid, FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out var ambiguity));
+        Assert.Same(valid, FlashscoreResultProvider.SelectUniqueFixtureRow(
+            target, rows, out var ambiguity, out var error));
         Assert.Null(ambiguity);
+        Assert.Null(error);
+    }
+
+    [Theory]
+    [InlineData("", "https://www.flashscore.info/match/id/")]
+    [InlineData("id", "")]
+    public void InvalidTargetedFixtureIsReportedAndNotSelected(string id, string url)
+    {
+        var target = new Prediction.Entities.Match { HomeTeam = "Home", AwayTeam = "Away" };
+        string[][] rows = [[id, "Home", "Away", "Finished", "1", "0", url]];
+
+        Assert.Null(FlashscoreResultProvider.SelectUniqueFixtureRow(
+            target, rows, out var ambiguity, out var error));
+        Assert.Null(ambiguity);
+        Assert.Equal("Home vs Away: invalid result-list fixture identity or detail URL.", error);
     }
 
     [Fact]
@@ -111,8 +136,9 @@ public sealed class FlashscoreResultProviderTests
             ["valid", "Home", "Away", "Finished", "1", "0", "https://www.flashscore.info/match/valid/"]
         ];
 
-        Assert.Single(FlashscoreResultProvider.FixtureRowErrors(rows));
-        Assert.Null(FlashscoreResultProvider.SelectUniqueFixtureRow(target, rows, out var ambiguity));
+        Assert.Null(FlashscoreResultProvider.SelectUniqueFixtureRow(
+            target, rows, out var ambiguity, out var error));
         Assert.NotNull(ambiguity);
+        Assert.NotNull(error);
     }
 }

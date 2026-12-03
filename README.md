@@ -562,8 +562,10 @@ regulation-time `FIN` status against the event's detail feed; it does not provid
 HT, which stays unknown rather than being inferred from goal-event minutes.
 Flashscore verifies the selected date, teams and FT on both its result list and
 match page, reads HT only from the displayed first-half score, and rejects
-extra-time/penalty status or period data. Conflicting stored scores are not
-overwritten, and unavailable or invalid provider data remains unresolved.
+extra-time/penalty status or period data. Malformed result-list rows only count
+as Flashscore errors when they match a requested fixture; other verified results
+are still retained. Conflicting stored scores are not overwritten, and
+unavailable or invalid provider data remains unresolved.
 New SoccerVista prediction snapshots retain `soccervista:ID`; older snapshots
 still use exact normalized teams and date. Existing scores are not overwritten
 on disagreement, and HTTP/schema failures remain explicit collection errors.

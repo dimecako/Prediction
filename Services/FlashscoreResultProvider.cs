@@ -72,11 +72,13 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
                 ])
                 """);
             var results = new List<ExternalMatchResult>();
-            var errors = FixtureRowErrors(rows).ToList();
+            var errors = new List<string>();
             foreach (var target in matches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string[]? row = SelectUniqueFixtureRow(target, rows, out string? ambiguity);
+                string[]? row = SelectUniqueFixtureRow(target, rows, out string? ambiguity, out string? rowError);
+                if (rowError != null)
+                    errors.Add(rowError);
                 if (ambiguity != null)
                 {
                     log?.Invoke($"[FLASHSCORE] {ambiguity} Result left unresolved.");
@@ -148,12 +150,6 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
         }
     }
 
-    public static IReadOnlyList<string> FixtureRowErrors(IReadOnlyCollection<string[]> rows) =>
-        rows.Select((row, index) => (row, index))
-            .Where(item => !IsValidFixtureRow(item.row))
-            .Select(item => $"Result-list row {item.index + 1}: invalid fixture identity or detail URL.")
-            .ToList();
-
     private static bool IsValidFixtureRow(string[] row) =>
         row.Length == 7 && !string.IsNullOrWhiteSpace(row[0]) &&
         !string.IsNullOrWhiteSpace(row[1]) && !string.IsNullOrWhiteSpace(row[2]) &&
@@ -161,14 +157,18 @@ public sealed class FlashscoreResultProvider(Action<string>? log = null) : ITarg
         uri.Scheme is "http" or "https";
 
     public static string[]? SelectUniqueFixtureRow(
-        Prediction.Entities.Match target, IReadOnlyCollection<string[]> rows, out string? ambiguity)
+        Prediction.Entities.Match target, IReadOnlyCollection<string[]> rows,
+        out string? ambiguity, out string? rowError)
     {
         var matching = rows.Where(row => row.Length >= 3 &&
             TeamNameMatcher.SameFixture(target.HomeTeam, target.AwayTeam, row[1], row[2])).ToList();
         ambiguity = matching.Count > 1
             ? $"{target.HomeTeam} vs {target.AwayTeam}: multiple Flashscore fixtures matched."
             : null;
-        return matching.Count == 1 && IsValidFixtureRow(matching[0]) ? matching[0] : null;
+        rowError = matching.Any(row => !IsValidFixtureRow(row))
+            ? $"{target.HomeTeam} vs {target.AwayTeam}: invalid result-list fixture identity or detail URL."
+            : null;
+        return matching.Count == 1 && rowError == null ? matching[0] : null;
     }
 
     public static ExternalMatchResult ParseVerifiedMatch(
