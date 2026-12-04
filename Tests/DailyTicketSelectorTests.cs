@@ -10,6 +10,107 @@ public sealed class DailyTicketSelectorTests
     private static readonly DateTime Now = new(2030, 1, 1, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void AiShadowReordersSupportedMarketsWithoutMovingComboSlotsOrChangingPrices()
+    {
+        DailyTicketPick Pick(long id, string market, string pick, double? score) =>
+            new(id, $"Fixture {id}", "England Premier League", Now.AddHours(1),
+                new(market, pick, "", ""), 1.8 + id / 10.0, 1.8, null, 3, 4, "", score);
+        var first = Pick(1, "1X2", "1", .4);
+        var combo = Pick(2, "Combo", "BTTS & 3+", null);
+        var last = Pick(3, "Goals", "O2.5", .8);
+        var ranked = DailyAiShadow.RankCandidates([first, combo, last]);
+        Assert.Equal([last, combo, first], ranked);
+        Assert.Equal(2.1, ranked[0].Odds, 5);
+        Assert.Equal(1.9, ranked[2].Odds, 5);
+    }
+
+    [Fact]
+    public void AiShadowRejectsMissingScoresRatherThanCreatingFakeComparison()
+    {
+        var pick = new DailyTicketPick(1, "Fixture", "England Premier League", Now.AddHours(1),
+            new("BTTS", "YES", "", ""), 2, 2, null, 3, 4, "", null);
+        Assert.Throws<InvalidOperationException>(() => DailyAiShadow.RankCandidates([pick]));
+    }
+
+    [Fact]
+    public void AiShadowReportUsesBothArmsAndRechecksPendingRecentDates()
+    {
+        var first = new DailyAiPick(1, "First", Now.AddHours(1), "1X2", "1", "", 2m, .6);
+        var second = first with { MatchId = 2, Fixture = "Second", AiScore = .8 };
+        var capture = new DailyAiCapture(Date, Now, 1, 2, [first], [second]);
+        var results = new Dictionary<long, MatchResult> { [2] = new() { HomeGoals = 1, Result = "1" } };
+        var day = Assert.Single(DailyAiShadow.Analyze([capture], results).Days);
+        Assert.Equal(SimulatedTicketStatus.Pending, day.Baseline!.Status);
+        Assert.Equal(SimulatedTicketStatus.Won, day.Challenger!.Status);
+        Assert.Equal(first.MatchId, Assert.Single(day.Removed).Selection.MatchId);
+        Assert.Equal(second.MatchId, Assert.Single(day.Added).Selection.MatchId);
+        Assert.Equal([Date], DailyRunPlan.PendingAiDates([capture], results, Date.AddDays(2)));
+        Assert.Empty(DailyRunPlan.PendingAiDates([capture], results, Date.AddDays(3)));
+    }
+
+    [Fact]
+    public void AiShadowCapturesProspectivePairedSelectionsAndReadsFrozenData()
+    {
+        var training = Enumerable.Range(10, 30).Select(i =>
+        {
+            var match = Fixture(i);
+            match.MatchDate = Date.AddDays(-2);
+            match.KickoffUtc = Now.AddDays(-2).AddHours(2);
+            foreach (var snapshot in match.PredictionSnapshots)
+                snapshot.CapturedAtUtc = Now.AddDays(-2);
+            match.Result = new MatchResult
+            {
+                Result = i % 2 == 0 ? "1" : "2", HomeGoals = i % 2 == 0 ? 2 : 0,
+                AwayGoals = i % 2 == 0 ? 1 : 2, Btts = i % 2 == 0,
+                TotalGoals = i % 2 == 0 ? 3 : 2, CollectedAtUtc = Now.AddDays(-1)
+            };
+            return match;
+        }).ToList();
+        var first = Fixture(1);
+        var second = Fixture(2);
+        var capture = DailyAiShadow.Capture([first, second], [Offer(first), Offer(second)],
+            Date, Now, 1, training, _ => { });
+        Assert.Equal(2, capture.EligibleCount);
+        Assert.Single(capture.Baseline);
+        Assert.Single(capture.Challenger);
+        Assert.All(capture.Baseline.Concat(capture.Challenger), pick => Assert.NotNull(pick.AiScore));
+
+        var run = new FtShadowRun
+        {
+            Experiment = DailyAiShadow.Experiment, MatchDate = Date, CapturedAtUtc = Now,
+            RequestedCount = 1, FrozenJson = System.Text.Json.JsonSerializer.Serialize(capture)
+        };
+        var restored = DailyAiShadow.Read(run);
+        Assert.Equal(capture.Baseline, restored.Baseline);
+        Assert.Equal(capture.Challenger, restored.Challenger);
+        run.Experiment = "different";
+        Assert.Throws<InvalidDataException>(() => DailyAiShadow.Read(run));
+    }
+
+    [Fact]
+    public void AiShadowDoesNotTrainOnResultsCollectedAfterCaptureForFutureTarget()
+    {
+        var training = Enumerable.Range(10, 12).Select(i =>
+        {
+            var match = Fixture(i);
+            match.MatchDate = Date.AddDays(1);
+            match.KickoffUtc = Now.AddDays(1).AddHours(2);
+            foreach (var snapshot in match.PredictionSnapshots)
+                snapshot.CapturedAtUtc = Now.AddDays(1);
+            match.Result = new MatchResult
+            {
+                Result = i % 2 == 0 ? "1" : "2", HomeGoals = i % 2 == 0 ? 2 : 0,
+                AwayGoals = i % 2 == 0 ? 1 : 2, Btts = i % 2 == 0,
+                TotalGoals = i % 2 == 0 ? 3 : 2, CollectedAtUtc = Now.AddDays(1).AddHours(4)
+            };
+            return match;
+        }).ToList();
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            DailyAiShadow.Capture([], [], Date.AddDays(2), Now, 1, training, _ => { }));
+        Assert.Contains("Insufficient historical data", ex.Message);
+    }
+
+    [Fact]
     public void WeightedShadowSwapsEquallyQualifiedPicksWithoutChangingCountOrPrice()
     {
         var first = WithVotes(Fixture(1), ("A", "X"), ("B", "1"), ("C", "1"), ("D", "1"));

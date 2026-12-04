@@ -512,6 +512,27 @@ dashboard links to the read-only `/daily-weighted` section. Both reports use sto
 results only and compares replaced picks, whole-ticket hit rate, combined odds
 and simulated accumulator ROI. Pending results are not counted as misses.
 
+### Daily AI shadow (simulation only)
+
+`daily-run` also captures a prospective `daily-ai-ranking-v1` comparison after
+prediction collection. Its baseline and challenger use the same candidates,
+one bookmaker fetch, market picks, prices and league selection rules. The
+challenger sorts 1X2, BTTS and Goals candidates by their raw ML scores within
+the positions those markets occupied in the baseline ranking; combo candidates
+retain their ranking positions before league selection. League selection may
+still change which combinations ultimately appear. The scores are not calibrated
+probabilities, including across markets; this is an experiment, not evidence of
+profitability. Missing AI scores fail the capture instead of silently imitating
+the baseline. Training uses only history and snapshots available by capture time
+and before the target-date cutoff. Active tickets are unaffected.
+The baseline is captured separately from the active Daily ticket, so it may
+differ if prices, fixtures, or snapshots change between the two captures.
+
+The capture is frozen once per date in the existing shadow table; previous
+dates are not backfilled. `/daily-ai` displays paired results and substitutions.
+Use `daily-ai-shadow yyyy-MM-dd [count]` for a current/future date or
+`daily-ai-shadow-report [from] [to]` to inspect saved comparisons.
+
 ### Phase 9: simulated ticket tracking, ROI and leagues
 
 ```powershell

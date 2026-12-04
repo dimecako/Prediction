@@ -15,6 +15,7 @@ public interface IDatabaseReportService
     Task<string?> TicketAsync(long id, UiLanguage language, CancellationToken ct);
     Task<string> PerformanceAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct);
     Task<string> DailyWeightedAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct);
+    Task<string> DailyAiAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct);
     Task<string> LeaguesAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct);
 }
 
@@ -92,6 +93,9 @@ public sealed class DatabaseReportService(FootballDbContext db) : IDatabaseRepor
 
     public async Task<string> DailyWeightedAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct) =>
         DatabaseReportPages.DailyWeighted(from, to, await DailyWeightedShadow.LoadReportAsync(db, from, to, ct), language);
+
+    public async Task<string> DailyAiAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct) =>
+        DatabaseReportPages.DailyAi(from, to, await DailyAiShadow.LoadReportAsync(db, from, to, ct), language);
 
     public async Task<string> LeaguesAsync(DateOnly from, DateOnly to, UiLanguage language, CancellationToken ct)
     {

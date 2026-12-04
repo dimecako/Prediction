@@ -9,6 +9,23 @@ namespace Prediction.Tests;
 public sealed class DatabaseReportPagesTests
 {
     [Fact]
+    public void AiDailyShowsPairedOutcomesAndClearlyLabelsUncalibratedScores()
+    {
+        var date = new DateOnly(2026, 12, 4);
+        var captured = date.ToDateTime(new TimeOnly(8, 0), DateTimeKind.Utc);
+        var first = new DailyAiPick(1, "<Removed FC>", captured.AddHours(1), "1X2", "1", "", 2m, .6);
+        var second = first with { MatchId = 2, Fixture = "Added & FC", AiScore = .8 };
+        var report = DailyAiShadow.Analyze([new(date, captured, 1, 2, [first], [second])],
+            new Dictionary<long, MatchResult> { [2] = new() { HomeGoals = 1, Result = "1" } });
+        var html = DatabaseReportPages.DailyAi(date, date, report, UiLanguage.Macedonian);
+        Assert.Contains("AI рангирање", html);
+        Assert.Contains("не се калибрирани", html);
+        Assert.Contains("&lt;Removed FC&gt;", html);
+        Assert.Contains("Added &amp; FC", html);
+        Assert.DoesNotContain("Рангирање со тежини на извори", html);
+    }
+
+    [Fact]
     public void WeightedDailyShowsDifferentOutcomesAndEncodesReplacedFixtures()
     {
         var date = new DateOnly(2026, 12, 4);

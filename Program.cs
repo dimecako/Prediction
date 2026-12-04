@@ -72,6 +72,16 @@ public partial class Program
 
     private static async Task ExecuteCommandAsync(string[] args, DailyRunHistory? history = null)
     {
+        if (args.Length > 0 && args[0].Equals("daily-ai-shadow", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunDailyAiShadowAsync(args, history);
+            return;
+        }
+        if (args.Length > 0 && args[0].Equals("daily-ai-shadow-report", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunDailyAiShadowReportAsync(args);
+            return;
+        }
         if (args.Length > 0 && args[0].Equals("daily-weighted-shadow", StringComparison.OrdinalIgnoreCase))
         {
             await RunDailyWeightedShadowAsync(args, history);

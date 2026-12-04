@@ -31,6 +31,17 @@ public static class DatabaseReportPages
             "Tickets" => "Тикети",
             "Performance" => "Успешност",
             "Weighted Daily" => "Пондериран Daily",
+            "AI Daily" => "AI Daily",
+            "Compare regular and AI-ranked Daily simulations." =>
+                "Спореди ги стандардната и AI Daily симулација.",
+            "Same candidates and prices in both simulations. AI reorders supported markets in their original ranking positions; combinations stay in place before league selection. Scores are uncalibrated. Active tickets are unchanged." =>
+                "Двете симулации користат исти кандидати и квоти. AI ги прередува поддржаните пазари во нивните оригинални позиции; комбинациите остануваат на место пред изборот по лиги. AI оценките не се калибрирани. Активните тикети не се менуваат.",
+            "The regular arm is captured separately and may differ from the active Daily ticket." =>
+                "Стандардната симулација се снима одделно и може да се разликува од активниот Daily тикет.",
+            "No saved AI Daily comparisons in this range." => "Нема зачувани AI Daily споредби во овој период.",
+            "AI ranking" => "AI рангирање",
+            "Removed by AI" => "Отстранети со AI",
+            "Added by AI" => "Додадени со AI",
             "Compare regular and source-weighted Daily simulations." =>
                 "Спореди ги стандардната и пондерираната Daily симулација.",
             "Same eligible picks and prices in both simulations. Only source agreement in ranking is weighted. Active tickets are unchanged." =>
@@ -266,6 +277,7 @@ public static class DatabaseReportPages
         <nav aria-label="{{{Encode(Text(language, "Main navigation"))}}}"><a href="/?lang={{{langCode}}}">{{{Encode(Text(language, "Overview"))}}}</a><a href="/predictions?lang={{{langCode}}}">{{{Encode(Text(language, "Predictions"))}}}</a>
         <a href="/tickets?lang={{{langCode}}}">{{{Encode(Text(language, "Tickets"))}}}</a><a href="/performance?lang={{{langCode}}}">{{{Encode(Text(language, "Performance"))}}}</a>
         <a href="/daily-weighted?lang={{{langCode}}}">{{{Encode(Text(language, "Weighted Daily"))}}}</a>
+        <a href="/daily-ai?lang={{{langCode}}}">{{{Encode(Text(language, "AI Daily"))}}}</a>
         <a href="/leagues?lang={{{langCode}}}">{{{Encode(Text(language, "Leagues"))}}}</a>
         <span class="language-switch"><a lang="en" href="?lang=en">EN</a><a lang="mk" href="?lang=mk">MK</a></span></nav></header>
         {{{(showNotice ? $"<p class=\"notice\"><strong>{Encode(Text(language, "SIMULATION ONLY"))}</strong><span>{Encode(Text(language, "1 unit is staked on the whole ticket; these are not actual payments. Source probabilities are not calibrated ticket probabilities. Pages display stored records only and do not collect or generate tickets."))}</span></p>" : "")}}}
@@ -413,31 +425,45 @@ public static class DatabaseReportPages
         return Page($"{Text(language, "Ticket")} #{settlement.Ticket.Id}", body.Append("</table></div>").ToString(), language: language);
     }
 
-    public static string DailyWeighted(DateOnly from, DateOnly to, DailyWeightedReport report, UiLanguage language)
+    public static string DailyWeighted(DateOnly from, DateOnly to, DailyWeightedReport report, UiLanguage language) =>
+        DailyComparison(from, to, report, language, ai: false);
+
+    public static string DailyAi(DateOnly from, DateOnly to, DailyWeightedReport report, UiLanguage language) =>
+        DailyComparison(from, to, report, language, ai: true);
+
+    private static string DailyComparison(DateOnly from, DateOnly to, DailyWeightedReport report, UiLanguage language, bool ai)
     {
         string T(string key) => Text(language, key);
+        string title = ai ? "AI Daily" : "Weighted Daily";
+        string challenger = ai ? "AI ranking" : "Source-weighted ranking";
+        string removed = ai ? "Removed by AI" : "Removed by weighting";
+        string added = ai ? "Added by AI" : "Added by weighting";
         var body = new StringBuilder(RangeForm(from, to, language));
-        Paragraph("Same eligible picks and prices in both simulations. Only source agreement in ranking is weighted. Active tickets are unchanged.");
+        Paragraph(ai
+            ? "Same candidates and prices in both simulations. AI reorders supported markets in their original ranking positions; combinations stay in place before league selection. Scores are uncalibrated. Active tickets are unchanged."
+            : "Same eligible picks and prices in both simulations. Only source agreement in ranking is weighted. Active tickets are unchanged.");
+        if (ai)
+            Paragraph("The regular arm is captured separately and may differ from the active Daily ticket.");
         if (report.Days.Count == 0)
         {
-            Paragraph("No saved Daily comparisons in this range.");
-            return Page("Weighted Daily", body.ToString(), language: language);
+            Paragraph(ai ? "No saved AI Daily comparisons in this range." : "No saved Daily comparisons in this range.");
+            return Page(title, body.ToString(), language: language);
         }
 
         Paragraph("Pending tickets are excluded from ROI; pending picks are excluded from hit rate.");
         Header("Mode", "Tickets", "Won count", "Lost count", "Pending", "Hit rate", "Average odds", "ROI");
         Arm("Regular ranking", report.Baseline);
-        Arm("Source-weighted ranking", report.Challenger);
+        Arm(challenger, report.Challenger);
         body.Append("</table></div>");
 
         body.Append("<h2>").Append(Encode(T("Replaced picks"))).Append("</h2>");
         Header("Mode", "Picks", "Won count", "Lost count", "Pending", "Hit rate");
-        Swaps("Removed by weighting", report.Removed);
-        Swaps("Added by weighting", report.Added);
+        Swaps(removed, report.Removed);
+        Swaps(added, report.Added);
         body.Append("</table></div>");
 
         body.Append("<h2>").Append(Encode(T("Daily comparisons"))).Append("</h2>");
-        Header("Date", "Picks", "Regular ranking", "Source-weighted ranking", "Replaced picks");
+        Header("Date", "Picks", "Regular ranking", challenger, "Replaced picks");
         foreach (var day in report.Days.OrderByDescending(day => day.Date))
         {
             body.Append("<tr>");
@@ -451,13 +477,13 @@ public static class DatabaseReportPages
             else
             {
                 body.Append("<details><summary>").Append(day.Removed.Count).Append("</summary>");
-                Details("Removed by weighting", day.Removed);
-                Details("Added by weighting", day.Added);
+                Details(removed, day.Removed);
+                Details(added, day.Added);
                 body.Append("</details>");
             }
             body.Append("</td></tr>");
         }
-        return Page("Weighted Daily", body.Append("</table></div>").ToString(), language: language);
+        return Page(title, body.Append("</table></div>").ToString(), language: language);
 
         void Paragraph(string key) => body.Append("<p>").Append(Encode(T(key))).Append("</p>");
 

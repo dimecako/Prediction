@@ -62,21 +62,26 @@ public partial class Program
                 .Include(x => x.Selections).ToListAsync();
             var shadowRecords = await db.FtShadowRuns.AsNoTracking()
                 .Where(r => (r.Experiment == FtShadowEvaluation.Experiment ||
-                    r.Experiment == DailyWeightedShadow.Experiment) &&
+                    r.Experiment == DailyWeightedShadow.Experiment ||
+                    r.Experiment == DailyAiShadow.Experiment) &&
                     r.MatchDate >= oldestResultDate && r.MatchDate < date).ToListAsync();
             var shadowRuns = shadowRecords.Where(r => r.Experiment == FtShadowEvaluation.Experiment)
                 .Select(FtShadowEvaluation.Read).ToList();
             var weightedRuns = shadowRecords.Where(r => r.Experiment == DailyWeightedShadow.Experiment)
                 .Select(DailyWeightedShadow.Read).ToList();
+            var aiRuns = shadowRecords.Where(r => r.Experiment == DailyAiShadow.Experiment)
+                .Select(DailyAiShadow.Read).ToList();
             var matchIds = tickets.SelectMany(x => x.Selections).Select(x => x.MatchId)
                 .Concat(shadowRuns.SelectMany(r => r.Fixtures).Select(f => f.MatchId))
                 .Concat(weightedRuns.SelectMany(r => r.Baseline.Concat(r.Challenger)).Select(p => p.MatchId))
+                .Concat(aiRuns.SelectMany(r => r.Baseline.Concat(r.Challenger)).Select(p => p.MatchId))
                 .Distinct().ToList();
             var results = await db.MatchResults.AsNoTracking()
                 .Where(x => matchIds.Contains(x.MatchId)).ToDictionaryAsync(x => x.MatchId);
             pendingDates = DailyRunPlan.PendingDates(tickets, results, date)
                 .Concat(DailyRunPlan.PendingShadowDates(shadowRuns, results, date))
-                .Concat(DailyRunPlan.PendingWeightedDates(weightedRuns, results, date)).Distinct().Order().ToList();
+                .Concat(DailyRunPlan.PendingWeightedDates(weightedRuns, results, date))
+                .Concat(DailyRunPlan.PendingAiDates(aiRuns, results, date)).Distinct().Order().ToList();
         }
         catch (Exception ex)
         {
@@ -176,7 +181,7 @@ namespace Prediction.Services
         public DailyRunStep(string name, string[] args) : this(name, args, []) { }
 
         public bool IsReport => Args.Length > 0 &&
-            Args[0] is "ticket-report" or "ticket-ft-shadow-report" or "daily-weighted-shadow-report";
+            Args[0] is "ticket-report" or "ticket-ft-shadow-report" or "daily-weighted-shadow-report" or "daily-ai-shadow-report";
         public string? ReportPrerequisiteState { get; init; }
         public string CheckpointKey => string.Join("\u001f", new[] { Name }.Concat(Args)) +
             (ReportPrerequisiteState == null ? "" : $"\u001freport-prerequisites:{ReportPrerequisiteState}");
@@ -280,6 +285,12 @@ namespace Prediction.Services
                 r.Baseline.Concat(r.Challenger).Any(p => !results.ContainsKey(p.MatchId)))
                 .Select(r => r.Date).Distinct().Order().ToList();
 
+        public static IReadOnlyList<DateOnly> PendingAiDates(IEnumerable<DailyAiCapture> captures,
+            IReadOnlyDictionary<long, MatchResult> results, DateOnly target) =>
+            captures.Where(r => r.Date >= target.AddDays(-2) && r.Date < target &&
+                r.Baseline.Concat(r.Challenger).Any(p => !results.ContainsKey(p.MatchId)))
+                .Select(r => r.Date).Distinct().Order().ToList();
+
         public static IReadOnlyList<DailyRunStep> Build(DateOnly date, int count,
             IEnumerable<DateOnly> pendingDates)
         {
@@ -311,13 +322,18 @@ namespace Prediction.Services
             var shadow = new DailyRunStep("Capture paired FT shadow", ["ticket-ft-shadow", target, size]);
             var weighted = new DailyRunStep("Capture weighted Daily shadow", ["daily-weighted-shadow", target, size],
                 [collectPredictions.CheckpointKey]);
+            var ai = new DailyRunStep("Capture AI Daily shadow", ["daily-ai-shadow", target, size],
+                [collectPredictions.CheckpointKey]);
             steps.Add(shadow);
             steps.Add(weighted);
+            steps.Add(ai);
             steps.Add(new("Target ticket report", ["ticket-report", target, target],
                 ticketSteps.Select(step => step.CheckpointKey).Prepend(collectPredictions.CheckpointKey).ToArray()));
             var recentResults = steps.Where(s => s.Args[0] == "collect-results").Select(s => s.CheckpointKey).ToArray();
             steps.Add(new("Report weighted Daily shadow", ["daily-weighted-shadow-report"],
                 [..recentResults, weighted.CheckpointKey]));
+            steps.Add(new("Report AI Daily shadow", ["daily-ai-shadow-report"],
+                [..recentResults, ai.CheckpointKey]));
             steps.Add(new("Report paired FT shadow", ["ticket-ft-shadow-report"],
                 [..recentResults, shadow.CheckpointKey]));
             return steps;
