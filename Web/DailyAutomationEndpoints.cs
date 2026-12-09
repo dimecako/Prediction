@@ -8,8 +8,18 @@ public static class DailyAutomationEndpoints
     public static void MapDailyAutomation(this WebApplication app)
     {
         app.MapGet("/automation/daily-run/status",
-            async (IGitHubDailyWorkflowClient client, CancellationToken ct) =>
-                TypedResults.Ok(await client.GetStatusAsync(DatabaseReportEndpoints.Today(), ct)))
+            async Task<IResult> (IGitHubDailyWorkflowClient client, CancellationToken ct) =>
+            {
+                try
+                {
+                    return TypedResults.Ok(await client.GetStatusAsync(DatabaseReportEndpoints.Today(), ct));
+                }
+                catch (HttpRequestException ex)
+                {
+                    app.Logger.LogWarning(ex, "Unable to check GitHub daily-run status.");
+                    return GitHubStatusProblem(ex);
+                }
+            })
             .WithSummary("Get today's scheduled daily-run status");
 
         app.MapPost("/automation/daily-run", async Task<IResult> (
@@ -28,7 +38,16 @@ public static class DailyAutomationEndpoints
             }
 
             var date = DatabaseReportEndpoints.Today();
-            var status = await client.GetStatusAsync(date, ct);
+            DailyWorkflowStatus status;
+            try
+            {
+                status = await client.GetStatusAsync(date, ct);
+            }
+            catch (HttpRequestException ex)
+            {
+                app.Logger.LogWarning(ex, "Unable to check GitHub daily-run status before dispatch.");
+                return GitHubStatusProblem(ex);
+            }
             if (!status.Configured)
                 return TypedResults.Problem(statusCode: 503, title: "GitHub integration is not configured",
                     detail: "Set GitHub__Token on the Render web service.");
@@ -54,4 +73,17 @@ public static class DailyAutomationEndpoints
             }
         }).WithSummary("Manually dispatch today's daily-run workflow when it failed or was missed");
     }
+
+    private static IResult GitHubStatusProblem(HttpRequestException ex) =>
+        TypedResults.Problem(statusCode: 502, title: "GitHub status check failed",
+            detail: ex.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                ? "GitHub rejected GitHub__Token (HTTP 401). Replace the token on the Render web service."
+                : ex.StatusCode == null
+                    ? "GitHub could not be reached. Wait briefly and try again."
+                    : $"GitHub status check failed with HTTP {(int)ex.StatusCode.Value}. " +
+                      "Check the GitHub token permissions and Render logs.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["githubStatus"] = ex.StatusCode == null ? null : (int)ex.StatusCode.Value
+            });
 }

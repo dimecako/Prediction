@@ -124,12 +124,17 @@ public partial class ProductionConsensusAggregator
                     }
 
                     var existing = FindFeedincoMatch(matches, home, away);
+                    var location = row.Locator("[itemprop='location'] meta[itemprop='name']").First;
+                    string? league = await location.CountAsync() > 0
+                        ? ReadFeedincoLocation(await location.GetAttributeAsync("content"))
+                        : null;
 
                     if (existing == null)
                     {
                         existing = new SiteMatch
                         {
                             SiteName = "Feedinco",
+                            League = league,
                             HomeTeam = home,
                             AwayTeam = away,
                             Tip = "-",
@@ -146,6 +151,7 @@ public partial class ProductionConsensusAggregator
                         existing.Prob = probability;
                     }
 
+                    MergeFeedincoLeague(existing, league);
                     MapFeedincoMarket(existing, rawTip);
                 }
                 catch (Exception ex)
@@ -161,6 +167,7 @@ public partial class ProductionConsensusAggregator
 
                 if (existing != null)
                 {
+                    MergeFeedincoLeague(existing, btts.League);
                     existing.Btts = btts.BttsMarket;
                     existing.BttsMarket = btts.BttsMarket;
                 }
@@ -176,6 +183,7 @@ public partial class ProductionConsensusAggregator
 
                 if (existing != null && !string.IsNullOrWhiteSpace(goals.GoalsMarket))
                 {
+                    MergeFeedincoLeague(existing, goals.League);
                     existing.GoalsMarket = goals.GoalsMarket;
                 }
                 else if (existing == null && !string.IsNullOrWhiteSpace(goals.GoalsMarket))
@@ -391,6 +399,8 @@ public partial class ProductionConsensusAggregator
             return;
         }
 
+        MergeFeedincoLeague(existing, candidate.League);
+
         if ((existing.Tip == "-" || string.IsNullOrWhiteSpace(existing.Tip)) &&
             !string.IsNullOrWhiteSpace(candidate.Tip) &&
             candidate.Tip != "-")
@@ -424,6 +434,27 @@ public partial class ProductionConsensusAggregator
         {
             existing.GoalsMarket = candidate.GoalsMarket;
         }
+    }
+
+    private static void MergeFeedincoLeague(SiteMatch existing, string? league)
+    {
+        if (string.IsNullOrWhiteSpace(league))
+            return;
+
+        string? identity = LeagueTicketSelector.GetAllowedLeagueIdentity(league);
+        if (string.IsNullOrWhiteSpace(existing.League) ||
+            identity != null && LeagueTicketSelector.IsUnqualifiedAliasOf(existing.League, identity))
+            existing.League = league;
+    }
+
+    private static string? ReadFeedincoLocation(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+            return null;
+        var parts = HtmlEntity.DeEntitize(location).Split(" - ", StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && parts.All(part => !string.IsNullOrWhiteSpace(part))
+            ? LeagueTicketSelector.QualifySourceLeague(parts[0], parts[1])
+            : null;
     }
 
     private string? GetFeedincoTipsPrefix()
@@ -812,6 +843,8 @@ public partial class ProductionConsensusAggregator
             var match = new SiteMatch
             {
                 SiteName = "Feedinco", HomeTeam = home, AwayTeam = away,
+                League = ReadFeedincoLocation(row.SelectSingleNode(
+                    ".//*[@itemprop='location']/meta[@itemprop='name']")?.GetAttributeValue("content", "")),
                 Tip = "-", Score = "-", Btts = "-", BttsMarket = "-", GoalsMarket = "-"
             };
             string normalized = tip.ToUpperInvariant();

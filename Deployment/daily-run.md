@@ -47,7 +47,10 @@ FlareSolverr only after an HTTP failure or a page without fixture rows. Feedinco
 keeps its existing API/browser collection and uses the same HTML fallback when
 browser fixture rows are unavailable. Fallback Feedinco rows must contain a
 fixture URL for the requested date and an explicit supported market tip;
-displayed live scores are never interpreted as predictions. A Sokapedia API 429
+displayed live scores are never interpreted as predictions. Feedinco's explicit
+fixture location supplies country-qualified league metadata when available.
+Conflicting source leagues remain excluded and are logged by the league filter
+instead of being silently assigned to an allowed competition. A Sokapedia API 429
 does not prevent recovery from Feedinco's own pages. Empty/blocked pages still
 produce explicit diagnostics and a missing source remains a daily-run failure.
 Flashscore reports malformed result-list rows through the existing partial-result

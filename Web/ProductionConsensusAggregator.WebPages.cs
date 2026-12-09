@@ -67,12 +67,16 @@ public partial class Program
                 let submitting = false;
                 const mk = {{(Prediction.Web.DatabaseReportPages.LanguageCode(language) == "mk").ToString().ToLowerInvariant()}};
                 const labels = mk
-                  ? {checking:"Се проверува денешното стартување…",unconfigured:"Интеграцијата со GitHub не е наместена на Render.",waiting:"Дневното автоматско стартување сѐ уште се очекува.",queued:"Дневниот run е во редица.",running:"Дневниот run е во тек.",succeeded:"Дневниот run заврши успешно.",failed:"Дневниот run не успеа.",missed:"Автоматскиот run не е забележан по планираниот термин.",limit:"Рачното стартување е недостапно.",unknown:"Не може да се утврди статусот на дневниот run.",retry:"Обиди се повторно со daily-run",sent:"Барањето за рачно стартување е испратено.",error:"Не успеа рачното стартување. Провери ја GitHub Actions историјата."}
-                  : {checking:"Checking today's scheduled run…",unconfigured:"GitHub integration is not configured on Render.",waiting:"Today's automatic run is still expected.",queued:"Daily run is queued.",running:"Daily run is in progress.",succeeded:"Daily run completed successfully.",failed:"Daily run failed.",missed:"No automatic run was recorded after the scheduled time.",limit:"Manual start is unavailable.",unknown:"The daily-run status could not be determined.",retry:"Retry daily-run",sent:"Manual run request submitted.",error:"Manual start failed. Check GitHub Actions run history."};
+                  ? {checking:"Се проверува денешното стартување…",unconfigured:"Интеграцијата со GitHub не е наместена на Render.",waiting:"Дневното автоматско стартување сѐ уште се очекува.",queued:"Дневниот run е во редица.",running:"Дневниот run е во тек.",succeeded:"Дневниот run заврши успешно.",failed:"Дневниот run не успеа.",missed:"Автоматскиот run не е забележан по планираниот термин.",limit:"Рачното стартување е недостапно.",unknown:"Не може да се утврди статусот на дневниот run.",auth:"GitHub го одби токенот (HTTP 401). Замени го GitHub__Token во Render.",retry:"Обиди се повторно со daily-run",sent:"Барањето за рачно стартување е испратено.",error:"Не успеа рачното стартување. Провери ја GitHub Actions историјата."}
+                  : {checking:"Checking today's scheduled run…",unconfigured:"GitHub integration is not configured on Render.",waiting:"Today's automatic run is still expected.",queued:"Daily run is queued.",running:"Daily run is in progress.",succeeded:"Daily run completed successfully.",failed:"Daily run failed.",missed:"No automatic run was recorded after the scheduled time.",limit:"Manual start is unavailable.",unknown:"The daily-run status could not be determined.",auth:"GitHub rejected the token (HTTP 401). Replace GitHub__Token on Render.",retry:"Retry daily-run",sent:"Manual run request submitted.",error:"Manual start failed. Check GitHub Actions run history."};
+                const problemMessage = problem => problem.githubStatus === 401 ? labels.auth : (problem.detail || labels.unknown);
                 const refresh = async () => {
                   try {
                     const response = await fetch("/automation/daily-run/status", {cache:"no-store"});
-                    if (!response.ok) throw new Error("Status request failed");
+                    if (!response.ok) {
+                      const problem = await response.json();
+                      throw new Error(problemMessage(problem));
+                    }
                     const data = await response.json();
                     status.textContent = data.configured ? (labels[data.state] || labels.unknown) : labels.unconfigured;
                     form.hidden = !data.canRetry;
@@ -80,8 +84,8 @@ public partial class Program
                     form.querySelector("button").disabled = submitting || !data.canRetry;
                     link.hidden = !data.runUrl;
                     if (data.runUrl) link.href = data.runUrl;
-                  } catch {
-                    status.textContent = labels.unknown;
+                  } catch (error) {
+                    status.textContent = labels.unknown + (error.message ? " " + error.message : "");
                     form.hidden = true;
                   }
                 };
@@ -95,7 +99,7 @@ public partial class Program
                     const response = await fetch(form.action, {method:"POST",body:new FormData(form)});
                     if (!response.ok) {
                       const problem = await response.json();
-                      throw new Error(problem.detail || labels.error);
+                      throw new Error(problemMessage(problem));
                     }
                     status.textContent = labels.sent;
                     form.hidden = true;

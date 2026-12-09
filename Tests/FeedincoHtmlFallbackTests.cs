@@ -35,6 +35,41 @@ public sealed class FeedincoHtmlFallbackTests
     }
 
     [Theory]
+    [InlineData("Europe - Champions League", "UEFA Champions League", true)]
+    [InlineData("Asia - Champions League", "ASIA Champions League", false)]
+    [InlineData("Champions League", null, false)]
+    public void FixtureLocationPreservesTheCompetitionRegion(
+        string location, string? expectedLeague, bool allowed)
+    {
+        string html = Row("2026-12-02", "1",
+            $"<div itemprop='location'><meta itemprop='name' content='{location}'></div>");
+
+        var match = Assert.Single(ProductionConsensusAggregator.ParseFeedincoHtml(html, Date, "predictions"));
+
+        Assert.Equal(expectedLeague, match.League, ignoreCase: true);
+        Assert.Equal(allowed, Prediction.Services.LeagueTicketSelector.IsAllowedLeague(match.League));
+    }
+
+    [Fact]
+    public void QualifiedFixtureLocationCanAnchorOtherPredictionSources()
+    {
+        string html = Row("2026-12-02", "1",
+            "<div itemprop='location'><meta itemprop='name' content='Europe - Champions League'></div>");
+        var feedinco = ProductionConsensusAggregator.ParseFeedincoHtml(html, Date, "predictions");
+        var forebet = new List<SiteMatch>
+        {
+            new() { SiteName = "Forebet", HomeTeam = "Home & United", AwayTeam = "Away", Tip = "1" }
+        };
+        var aggregator = new ProductionConsensusAggregator("2026-12-02");
+
+        aggregator.ExecutePipeline(forebet, [], [], [], [], [], feedinco, [], [], [], []);
+
+        var match = Assert.Single(aggregator.UnifiedMatches);
+        Assert.Equal("UEFA CHAMPIONS LEAGUE", match.League);
+        Assert.Equal(2, match.Sources.Count(source => source.Value != null));
+    }
+
+    [Theory]
     [InlineData("fulltime", "ft", "Away WIN", "2", "-", "-")]
     [InlineData("btts", "btts", "GG - Both to Score", "-", "YES", "-")]
     [InlineData("btts", "btts", "NG - No Goal", "-", "NO", "-")]

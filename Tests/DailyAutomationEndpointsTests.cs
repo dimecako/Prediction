@@ -92,17 +92,56 @@ public sealed class DailyAutomationEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task InvalidGitHubTokenIsReportedAndNeverDispatches()
+    {
+        var client = new FakeWorkflowClient
+        {
+            StatusError = new HttpRequestException("Rejected", null, HttpStatusCode.Unauthorized)
+        };
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddAntiforgery();
+        builder.Services.AddSingleton<IGitHubDailyWorkflowClient>(client);
+        await using var app = builder.Build();
+        app.MapGet("/test-token", (HttpContext context, IAntiforgery antiforgery) =>
+            antiforgery.GetAndStoreTokens(context).RequestToken);
+        app.MapDailyAutomation();
+        app.Urls.Add("http://127.0.0.1:0");
+        await app.StartAsync();
+        using var http = new HttpClient(new HttpClientHandler { UseCookies = true })
+        {
+            BaseAddress = new Uri(app.Urls.Single())
+        };
+        try
+        {
+            var status = await http.GetAsync("/automation/daily-run/status");
+            Assert.Equal(HttpStatusCode.BadGateway, status.StatusCode);
+            Assert.Contains("HTTP 401", await status.Content.ReadAsStringAsync());
+
+            string token = await http.GetStringAsync("/test-token");
+            var dispatch = await http.PostAsync("/automation/daily-run", Form(token));
+            Assert.Equal(HttpStatusCode.BadGateway, dispatch.StatusCode);
+            Assert.Contains("HTTP 401", await dispatch.Content.ReadAsStringAsync());
+            Assert.Equal(0, client.Dispatches);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     private static FormUrlEncodedContent Form(string token) => new(
         new Dictionary<string, string> { ["__RequestVerificationToken"] = token });
 
     private sealed class FakeWorkflowClient : IGitHubDailyWorkflowClient
     {
         public DailyWorkflowStatus Status { get; set; } = new("waiting", true, false, 0, null, null);
+        public HttpRequestException? StatusError { get; set; }
         public HttpRequestException? DispatchError { get; set; }
         public int Dispatches { get; private set; }
 
         public Task<DailyWorkflowStatus> GetStatusAsync(DateOnly date, CancellationToken cancellationToken) =>
-            Task.FromResult(Status);
+            StatusError == null ? Task.FromResult(Status) : Task.FromException<DailyWorkflowStatus>(StatusError);
 
         public Task DispatchAsync(DateOnly date, CancellationToken cancellationToken)
         {

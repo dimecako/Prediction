@@ -112,7 +112,12 @@ inside the Render web process. Set `GitHub__Token` on Render to a fine-grained
 GitHub token restricted to `dimecako/Prediction` with Actions read/write
 permission. The workflow retains its three-attempt-per-date limit. Without the
 token, the dashboard reports that the integration is not configured and
-manual retry is unavailable.
+manual retry is unavailable. If GitHub returns HTTP 401, replace the invalid or
+expired `GitHub__Token` on Render; HTTP 403 can indicate missing Actions
+permissions. Status failures block dispatch rather than bypassing the guard.
+The source-league filter logs unrecognized competition labels to help identify
+conflicting source metadata; Feedinco's explicit country/competition location
+can qualify otherwise unqualified predictions.
 
 `daily-fixed-auto yyyy-MM-dd [count]` defaults to 15 selections (allowed range
 1-15); `daily-run` passes its requested count to this mode too. Fixed-auto uses

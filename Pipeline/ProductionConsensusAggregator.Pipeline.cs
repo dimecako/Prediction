@@ -100,7 +100,11 @@ public partial class ProductionConsensusAggregator
         };
         var leagueAnchors = sourceLists.SelectMany(source => source)
             .Where(match => !string.IsNullOrWhiteSpace(match.League)).ToList();
+        foreach (var diagnosis in LeagueTicketSelector.Diagnose(leagueAnchors.Select(match => match.League))
+                     .Where(item => item.Eligibility == LeagueEligibility.Unrecognized))
+            Console.WriteLine($"[LEAGUE FILTER] Unrecognized source league: {diagnosis.League} ({diagnosis.Count}).");
         int filtered = 0;
+        var conflictingLeagues = new Dictionary<string, int>(StringComparer.Ordinal);
         bool TryResolveAllowedLeague(SiteMatch match, out string league)
         {
             var matches = leagueAnchors.Where(anchor =>
@@ -115,6 +119,12 @@ public partial class ProductionConsensusAggregator
                 matches.Any(anchor => LeagueTicketSelector.GetAllowedLeagueIdentity(anchor.League) == null &&
                     !LeagueTicketSelector.IsUnqualifiedAliasOf(anchor.League, allowedIdentities[0]!)))
             {
+                if (allowedIdentities.Count > 0)
+                {
+                    string labels = string.Join(" | ", LeagueTicketSelector.Diagnose(matches.Select(anchor => anchor.League))
+                        .Select(item => item.League).OrderBy(label => label, StringComparer.Ordinal));
+                    conflictingLeagues[labels] = conflictingLeagues.GetValueOrDefault(labels) + 1;
+                }
                 league = "";
                 return false;
             }
@@ -137,6 +147,8 @@ public partial class ProductionConsensusAggregator
         }
         Console.WriteLine($"[LEAGUE FILTER] Removed {filtered} source predictions without a unique " +
             "league-bearing prediction-source match in the configured league allowlist.");
+        foreach (var (labels, count) in conflictingLeagues.OrderByDescending(item => item.Value))
+            Console.WriteLine($"[LEAGUE FILTER] Conflicting source leagues ({count} predictions): {labels}");
 
         Console.WriteLine("\n--- MERGE PHASE ---");
         Console.WriteLine(
