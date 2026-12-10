@@ -94,6 +94,15 @@ public static class DatabaseReportPages
             "Checking today's scheduled run…" => "Се проверува денешното стартување…",
             "View GitHub run" => "Види го GitHub run",
             "Start daily-run manually" => "Стартувај daily-run рачно",
+            "Experimental Copilot model tickets" => "Експериментални Copilot тикети",
+            "Generate separate tickets from stored predictions and shared web research; active tickets are unchanged." =>
+                "Генерирај одделни тикети од зачуваните прогнози и заедничко интернет-истражување; активните тикети не се менуваат.",
+            "Choose a date for Copilot model tickets" => "Избери датум за Copilot тикети",
+            "Run Copilot model tickets" => "Стартувај Copilot тикети",
+            "Model-ticket workflow dispatched. Check GitHub Actions for progress." =>
+                "Барањето за моделски тикети е испратено. Провери GitHub Actions за напредок.",
+            "Could not start the model-ticket workflow." => "Моделскиот workflow не можеше да се стартува.",
+            "Open model-ticket workflow" => "Отвори го моделскиот workflow",
             "Stored predictions and tickets are available without Excel files." =>
                 "Зачуваните прогнози и тикети се достапни без Excel-датотеки.",
             "View run history and errors →" => "Прегледај ја историјата и грешките →",

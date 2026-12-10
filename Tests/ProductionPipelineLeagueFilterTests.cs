@@ -136,6 +136,29 @@ public sealed class ProductionPipelineLeagueFilterTests
             source => Assert.Equal(expectedLeague, source.League));
     }
 
+    [Theory]
+    [InlineData("UEFA Europa League")]
+    [InlineData("UEFA Europa Conference League")]
+    public void PipelineKeepsWorldQualifiedUefaFixturesWhenSourcesUseDifferentRegions(string competition)
+    {
+        var aggregator = new ProductionConsensusAggregator("2030-01-01");
+        var metadata = new JObject { ["name"] = competition, ["countryName"] = "World" };
+        var feedinco = new List<SiteMatch>
+        {
+            LeaguePrediction("Home", "Away", competition)
+        };
+        var soccerVista = new List<SiteMatch>
+        {
+            LeaguePrediction("Home", "Away", SourceLeagueReader.Read(metadata, "name")!, "SoccerVista")
+        };
+
+        aggregator.ExecutePipeline([], [], [], [], [], [], feedinco, soccerVista, [], [], []);
+
+        var match = Assert.Single(aggregator.UnifiedMatches);
+        Assert.Equal(LeagueTicketSelector.GetAllowedLeagueIdentity(competition), match.League);
+        Assert.Equal(2, match.Sources.Count(source => source.Value != null));
+    }
+
     [Fact]
     public void PipelineRejectsFixtureWithConflictingAllowedLeagueIdentities()
     {
@@ -185,10 +208,11 @@ public sealed class ProductionPipelineLeagueFilterTests
         Tip = "1"
     };
 
-    private static SiteMatch LeaguePrediction(string home, string away, string league) =>
+    private static SiteMatch LeaguePrediction(
+        string home, string away, string league, string source = "Feedinco") =>
         new()
         {
-            SiteName = "Feedinco",
+            SiteName = source,
             HomeTeam = home,
             AwayTeam = away,
             Tip = "1",

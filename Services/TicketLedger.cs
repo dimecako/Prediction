@@ -26,7 +26,9 @@ public static class TicketLedger
     }
 
     public static bool IsDailyMode(string mode) =>
-        mode is "daily" or "daily-league" or "daily-short" or "fixed-auto" or "fixed-1" or "fixed-2" or "ai-fixed-1" or "ai-fixed-2";
+        mode is "daily" or "daily-league" or "daily-short" or "fixed-auto" or "fixed-1" or "fixed-2" or
+            "ai-fixed-1" or "ai-fixed-2" ||
+        CopilotModelTicketModes.Contains(mode);
 
     public static SimulatedTicket CreateDaily(
         DateOnly date, IEnumerable<DailyTicketPick> picks, DateTime createdAtUtc, bool leagueOnly,
@@ -92,10 +94,12 @@ public static class TicketLedger
 
     public static void Validate(SimulatedTicket ticket)
     {
+        bool validMode = ticket.Mode is "safe" or "value" or "1-3p3+" or "1-3p3+-safe" or "ml" or "ml-safe" or
+            "ml-league" or "ml-league-safe" or "daily-league-safe" or "daily" or "daily-league" or "daily-short" or
+            "fixed-auto" or "fixed-1" or "fixed-2" or "ai-fixed-1" or "ai-fixed-2" or "ft-combos" ||
+            CopilotModelTicketModes.Contains(ticket.Mode);
         if (ticket.Stake <= 0 || ticket.Selections.Count == 0 ||
-            ticket.Mode is not ("safe" or "value" or "1-3p3+" or "1-3p3+-safe" or "ml" or "ml-safe" or
-                "ml-league" or "ml-league-safe" or "daily-league-safe" or "daily" or "daily-league" or "daily-short" or
-                "fixed-auto" or "fixed-1" or "fixed-2" or "ai-fixed-1" or "ai-fixed-2" or "ft-combos") ||
+            !validMode ||
             ticket.CreatedAtUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("A simulation needs a positive stake, selections, a valid mode and a UTC timestamp.");
         if (ticket.Selections.Select(x => x.MatchId).Distinct().Count() != ticket.Selections.Count)

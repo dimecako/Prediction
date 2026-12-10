@@ -31,6 +31,20 @@ public partial class Program
                 <button type="submit">{{Prediction.Web.DatabaseReportPages.Text(language, "Start daily-run manually")}}</button>
               </form>
             </section>
+            <section class="panel" aria-labelledby="model-ticket-heading">
+              <div class="eyebrow">{{Prediction.Web.DatabaseReportPages.Text(language, "Experimental Copilot model tickets")}}</div>
+              <h2 id="model-ticket-heading">{{Prediction.Web.DatabaseReportPages.Text(language, "Experimental Copilot model tickets")}}</h2>
+              <p>{{Prediction.Web.DatabaseReportPages.Text(language, "Generate separate tickets from stored predictions and shared web research; active tickets are unchanged.")}}</p>
+              <form id="model-ticket-form" method="post" action="/automation/model-tickets">
+                <input type="hidden" name="__RequestVerificationToken" value="{{DatabaseReportPages.Encode(antiforgeryToken)}}">
+                <label for="model-ticket-date">{{Prediction.Web.DatabaseReportPages.Text(language, "Choose a date for Copilot model tickets")}}
+                  <input id="model-ticket-date" name="date" type="date" value="{{today}}" required>
+                </label>
+                <button type="submit">{{Prediction.Web.DatabaseReportPages.Text(language, "Run Copilot model tickets")}}</button>
+              </form>
+              <p id="model-ticket-status" role="status" aria-live="polite"></p>
+              <a href="https://github.com/dimecako/Prediction/actions/workflows/model-tickets.yml" target="_blank" rel="noopener noreferrer">{{Prediction.Web.DatabaseReportPages.Text(language, "Open model-ticket workflow")}}</a>
+            </section>
             <section class="grid" aria-label="{{Prediction.Web.DatabaseReportPages.Text(language, "Explore analytics")}}">
               <a class="card feature" href="/tickets?lang={{Prediction.Web.DatabaseReportPages.LanguageCode(language)}}">
                 <span class="icon" aria-hidden="true">▤</span>
@@ -64,11 +78,13 @@ public partial class Program
                 const status = document.getElementById("daily-run-status");
                 const form = document.getElementById("daily-run-form");
                 const link = document.getElementById("daily-run-link");
+                const modelForm = document.getElementById("model-ticket-form");
+                const modelStatus = document.getElementById("model-ticket-status");
                 let submitting = false;
                 const mk = {{(Prediction.Web.DatabaseReportPages.LanguageCode(language) == "mk").ToString().ToLowerInvariant()}};
                 const labels = mk
-                  ? {checking:"Се проверува денешното стартување…",unconfigured:"Интеграцијата со GitHub не е наместена на Render.",waiting:"Дневното автоматско стартување сѐ уште се очекува.",queued:"Дневниот run е во редица.",running:"Дневниот run е во тек.",succeeded:"Дневниот run заврши успешно.",failed:"Дневниот run не успеа.",missed:"Автоматскиот run не е забележан по планираниот термин.",limit:"Рачното стартување е недостапно.",unknown:"Не може да се утврди статусот на дневниот run.",auth:"GitHub го одби токенот (HTTP 401). Замени го GitHub__Token во Render.",retry:"Обиди се повторно со daily-run",sent:"Барањето за рачно стартување е испратено.",error:"Не успеа рачното стартување. Провери ја GitHub Actions историјата."}
-                  : {checking:"Checking today's scheduled run…",unconfigured:"GitHub integration is not configured on Render.",waiting:"Today's automatic run is still expected.",queued:"Daily run is queued.",running:"Daily run is in progress.",succeeded:"Daily run completed successfully.",failed:"Daily run failed.",missed:"No automatic run was recorded after the scheduled time.",limit:"Manual start is unavailable.",unknown:"The daily-run status could not be determined.",auth:"GitHub rejected the token (HTTP 401). Replace GitHub__Token on Render.",retry:"Retry daily-run",sent:"Manual run request submitted.",error:"Manual start failed. Check GitHub Actions run history."};
+                  ? {checking:"Се проверува денешното стартување…",unconfigured:"Интеграцијата со GitHub не е наместена на Render.",waiting:"Дневното автоматско стартување сѐ уште се очекува.",queued:"Дневниот run е во редица.",running:"Дневниот run е во тек.",succeeded:"Дневниот run заврши успешно.",failed:"Дневниот run не успеа.",missed:"Автоматскиот run не е забележан по планираниот термин.",limit:"Рачното стартување е недостапно.",unknown:"Не може да се утврди статусот на дневниот run.",auth:"GitHub го одби токенот (HTTP 401). Замени го GitHub__Token во Render.",retry:"Обиди се повторно со daily-run",sent:"Барањето за рачно стартување е испратено.",error:"Не успеа рачното стартување. Провери ја GitHub Actions историјата.",modelSent:"Барањето за моделски тикети е испратено. Провери GitHub Actions за напредок.",modelError:"Моделскиот workflow не можеше да се стартува."}
+                  : {checking:"Checking today's scheduled run…",unconfigured:"GitHub integration is not configured on Render.",waiting:"Today's automatic run is still expected.",queued:"Daily run is queued.",running:"Daily run is in progress.",succeeded:"Daily run completed successfully.",failed:"Daily run failed.",missed:"No automatic run was recorded after the scheduled time.",limit:"Manual start is unavailable.",unknown:"The daily-run status could not be determined.",auth:"GitHub rejected the token (HTTP 401). Replace GitHub__Token on Render.",retry:"Retry daily-run",sent:"Manual run request submitted.",error:"Manual start failed. Check GitHub Actions run history.",modelSent:"Model-ticket workflow dispatched. Check GitHub Actions for progress.",modelError:"Could not start the model-ticket workflow."};
                 const problemMessage = problem => problem.githubStatus === 401 ? labels.auth : (problem.detail || labels.unknown);
                 const refresh = async () => {
                   try {
@@ -109,6 +125,24 @@ public partial class Program
                     button.disabled = false;
                   } finally {
                     submitting = false;
+                  }
+                });
+                modelForm.addEventListener("submit", async event => {
+                  event.preventDefault();
+                  const button = modelForm.querySelector("button");
+                  button.disabled = true;
+                  modelStatus.textContent = labels.checking;
+                  try {
+                    const response = await fetch(modelForm.action, {method:"POST",body:new FormData(modelForm)});
+                    if (!response.ok) {
+                      const problem = await response.json();
+                      throw new Error(problem.detail || labels.modelError);
+                    }
+                    modelStatus.textContent = labels.modelSent;
+                  } catch (error) {
+                    modelStatus.textContent = labels.modelError + (error.message ? " " + error.message : "");
+                  } finally {
+                    button.disabled = false;
                   }
                 });
                 refresh();

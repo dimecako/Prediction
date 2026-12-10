@@ -111,16 +111,17 @@ public static class LeagueTicketSelector
         if (string.IsNullOrWhiteSpace(country))
             return league.Trim();
 
+        string name = Normalize(league);
+        string? identity = GetAllowedLeagueIdentity(name);
         string region = Normalize(country) switch
         {
             "EUROPE" => "UEFA",
+            "WORLD" when identity?.StartsWith("UEFA ", StringComparison.Ordinal) == true => "UEFA",
             "TURKIYE" => "TURKEY",
             "CZECHIA" => "CZECH REPUBLIC",
             "UNITED STATES" or "UNITED STATES OF AMERICA" => "USA",
             var value => value
         };
-        string name = Normalize(league);
-        string? identity = GetAllowedLeagueIdentity(name);
         if (name.StartsWith(region + " ", StringComparison.Ordinal) ||
             identity?.StartsWith(region + " ", StringComparison.Ordinal) == true)
             return league.Trim();

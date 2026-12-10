@@ -107,6 +107,11 @@ public partial class Program
             await RunDailyAutomationAsync(args);
             return;
         }
+        if (args.Length > 0 && args[0].Equals("copilot-model-tickets", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunCopilotModelTicketsAsync(args);
+            return;
+        }
 
         if (args.Length > 0 && args[0].Equals("ticket-import", StringComparison.OrdinalIgnoreCase))
         {
@@ -888,6 +893,12 @@ public partial class Program
                 client.BaseAddress = new Uri("https://api.github.com/");
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("Prediction-Daily-Run/1.0");
             });
+        builder.Services.AddHttpClient<Prediction.Services.IGitHubModelTicketWorkflowClient,
+            Prediction.Services.GitHubModelTicketWorkflowClient>(client =>
+            {
+                client.BaseAddress = new Uri("https://api.github.com/");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("Prediction-Copilot-Model-Tickets/1.0");
+            });
         builder.Services.AddProblemDetails();
         builder.Services.AddAntiforgery();
 
@@ -897,6 +908,7 @@ public partial class Program
         app.UseExceptionHandler();
         Prediction.Web.DatabaseReportEndpoints.MapDatabaseReports(app);
         Prediction.Web.DailyAutomationEndpoints.MapDailyAutomation(app);
+        Prediction.Web.ModelTicketAutomationEndpoints.MapModelTicketAutomation(app);
         Prediction.Web.ResultCollectionEndpoints.MapResultCollection(app, async (date, ct) =>
         {
             if (!await analysisLock.WaitAsync(0, ct))

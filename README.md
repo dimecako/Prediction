@@ -115,9 +115,33 @@ token, the dashboard reports that the integration is not configured and
 manual retry is unavailable. If GitHub returns HTTP 401, replace the invalid or
 expired `GitHub__Token` on Render; HTTP 403 can indicate missing Actions
 permissions. Status failures block dispatch rather than bypassing the guard.
+
+The separate `Copilot model tickets` workflow starts only after a successful
+daily run has published its `daily-success-{date}` artifact, or manually from
+Render/the Actions tab for a selected date. It uses Copilot SDK with the
+workflow `GITHUB_TOKEN` (`copilot-requests: write`); the repository/organization
+must allow Copilot requests from Actions. Render's `GitHub__Token` also needs
+permission to dispatch workflows. The workflow discovers the GPT-6 Astra,
+Claude Opus 5.5, Gemini Carbon, and Gemini Neon model IDs from the account's
+available catalog and fails explicitly if any are unavailable.
+
+GPT-6 Astra performs one shared web-research pass using only the read-only
+`web_search` tool. Source URLs must appear in successful search results before
+the other models receive that same research package. Each model produces its
+own frozen comparison ticket in Neon under a separate `cp-*` mode. These are
+experimental raw model signals, not calibrated probabilities; selection is
+limited to existing source-supported candidates that pass the league, exact
+market, source confidence/coverage, future kickoff, confirmed Maxbet odds
+(minimum 1.60), one-pick-per-match, and 15-pick gates. No halftime or unsupported
+market can enter a model ticket. A failed search, invalid model response, or
+unavailable model saves no new tickets; date/mode tickets already saved are
+reused. Existing daily and active ticket modes are not changed.
+
 The source-league filter logs unrecognized competition labels to help identify
 conflicting source metadata; Feedinco's explicit country/competition location
-can qualify otherwise unqualified predictions.
+can qualify otherwise unqualified predictions. A `World` country label is
+normalized to UEFA only when the competition name is an exact allowlisted UEFA
+identity; other world competitions remain out of scope.
 
 `daily-fixed-auto yyyy-MM-dd [count]` defaults to 15 selections (allowed range
 1-15); `daily-run` passes its requested count to this mode too. Fixed-auto uses
