@@ -4,7 +4,6 @@ using Microsoft.Copilot;
 using Microsoft.EntityFrameworkCore;
 using Prediction.Data;
 using Prediction.Entities;
-using RpcModel = Microsoft.Copilot.Rpc.Model;
 
 namespace Prediction.Services;
 
@@ -28,12 +27,14 @@ public sealed record CopilotResearchPackage(IReadOnlyList<CopilotFixtureResearch
 public static class CopilotModelTicketModes
 {
     public const string Gpt6Astra = "cp-gpt6-astra";
+    public const string Gpt62Astra = "cp-gpt62-astra";
     public const string ClaudeOpus55 = "cp-claude-opus55";
     public const string GeminiCarbon = "cp-gemini-carbon";
+    public const string Gemini4Carbon = "cp-gemini4-carbon";
     public const string GeminiNeon = "cp-gemini-neon";
 
     public static IReadOnlyList<string> All { get; } =
-        [Gpt6Astra, ClaudeOpus55, GeminiCarbon, GeminiNeon];
+        [Gpt6Astra, Gpt62Astra, ClaudeOpus55, GeminiCarbon, Gemini4Carbon, GeminiNeon];
 
     public static bool Contains(string mode) => All.Contains(mode, StringComparer.Ordinal);
 }
@@ -129,25 +130,14 @@ public static class CopilotModelTicketRunner
     private static readonly TimeZoneInfo LocalZone =
         TimeZoneInfo.FindSystemTimeZoneById("Europe/Skopje");
 
-    private sealed record ModelSpec(string Label, string Mode, Func<RpcModel, bool> Matches);
-    private sealed record FixtureModelOutput(ModelSpec Model, IReadOnlyList<CopilotModelPrediction> Predictions);
+    private sealed record ModelSpec(string Label, string Mode, string ModelId);
     private sealed record FixtureOutput(CopilotTicketFixture Fixture, CopilotModelPrediction Prediction);
 
     private static readonly IReadOnlyList<ModelSpec> RequestedModels =
     [
-        new("GPT-6 Astra", CopilotModelTicketModes.Gpt6Astra, model =>
-            ModelText(model).Contains("gpt", StringComparison.OrdinalIgnoreCase) &&
-            ModelText(model).Contains("astra", StringComparison.OrdinalIgnoreCase)),
-        new("Claude Opus 5.5", CopilotModelTicketModes.ClaudeOpus55, model =>
-            ModelText(model).Contains("claude", StringComparison.OrdinalIgnoreCase) &&
-            ModelText(model).Contains("opus", StringComparison.OrdinalIgnoreCase) &&
-            ModelText(model).Contains("5.5", StringComparison.OrdinalIgnoreCase)),
-        new("Gemini Carbon", CopilotModelTicketModes.GeminiCarbon, model =>
-            ModelText(model).Contains("gemini", StringComparison.OrdinalIgnoreCase) &&
-            ModelText(model).Contains("carbon", StringComparison.OrdinalIgnoreCase)),
-        new("Gemini Neon", CopilotModelTicketModes.GeminiNeon, model =>
-            ModelText(model).Contains("gemini", StringComparison.OrdinalIgnoreCase) &&
-            ModelText(model).Contains("neon", StringComparison.OrdinalIgnoreCase))
+        new("GPT-6.2 Astra", CopilotModelTicketModes.Gpt62Astra, "gpt-6.2-astra"),
+        new("Claude Opus 5.5", CopilotModelTicketModes.ClaudeOpus55, "claude-opus-5.5"),
+        new("Gemini 4 Carbon", CopilotModelTicketModes.Gemini4Carbon, "gemini-4-carbon")
     ];
 
     public static async Task RunAsync(
@@ -191,29 +181,59 @@ public static class CopilotModelTicketRunner
         await client.StartAsync(cancellationToken);
 
         var models = await client.ListModelsAsync(cancellationToken);
-        var resolved = ResolveModels(models, RequestedModels);
-        var researchModel = resolved[CopilotModelTicketModes.Gpt6Astra];
-        var researchFixtures = new List<CopilotFixtureResearch>();
-        foreach (var fixtureBatch in fixtures.Chunk(8))
-        {
-            var researchBatch = await ResearchAsync(client, researchModel, fixtureBatch, cancellationToken);
-            researchFixtures.AddRange(researchBatch.Fixtures);
-        }
-        var research = new CopilotResearchPackage(researchFixtures);
-        var outputs = new List<FixtureModelOutput>();
-
+        var catalog = models.Select(model => (model.Id, model.Name)).ToList();
+        var available = new List<(ModelSpec Spec, string Id)>();
+        bool failed = false;
         foreach (var spec in pendingModels)
         {
-            var predictions = await PredictAsync(client, resolved[spec.Mode], fixtures, research, cancellationToken);
-            outputs.Add(new(spec, predictions));
+            var (id, status) = ResolveModelId(spec.ModelId, catalog);
+            if (id == null)
+            {
+                log($"[COPILOT] {spec.Label}: {status}; no substitute will be used.");
+                failed = true;
+            }
+            else
+            {
+                log($"[COPILOT] {spec.Label}: resolved to {id}.");
+                available.Add((spec, id));
+            }
         }
 
-        foreach (var output in outputs)
+        CopilotResearchPackage? research = null;
+        foreach (var (spec, id) in available)
         {
-            var picks = output.Predictions
+            try
+            {
+                var researchFixtures = new List<CopilotFixtureResearch>();
+                foreach (var fixtureBatch in fixtures.Chunk(8))
+                {
+                    var researchBatch = await ResearchAsync(client, id, fixtureBatch, cancellationToken);
+                    researchFixtures.AddRange(researchBatch.Fixtures);
+                }
+                research = new CopilotResearchPackage(researchFixtures);
+                log($"[COPILOT] Shared research completed by {spec.Label}.");
+                break;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"[COPILOT] Shared research failed with {spec.Label} ({ex.GetType().Name}); trying another available model.");
+            }
+        }
+        if (research == null)
+            throw new InvalidOperationException("No available model completed verified shared research.");
+
+        bool predictionFailed = await RunIndependentPredictionsAsync(
+            available,
+            item => PredictAsync(client, item.Id, fixtures, research, cancellationToken),
+            async (item, predictions) =>
+        {
+            var (spec, id) = item;
+            DateTime createdAtUtc = DateTime.UtcNow;
+            var picks = predictions
                 .Where(x => x.Confidence >= MinimumConfidence)
                 .Select(prediction => new FixtureOutput(
                     fixtures.Single(f => f.MatchId == prediction.MatchId), prediction))
+                .Where(item => item.Fixture.KickoffUtc > createdAtUtc)
                 .OrderByDescending(x => x.Prediction.Confidence)
                 .ThenByDescending(x => x.Fixture.Candidates.Single(c =>
                     c.Market == x.Prediction.Market && c.Pick == x.Prediction.Pick).MatchingVotes)
@@ -224,11 +244,10 @@ public static class CopilotModelTicketRunner
 
             if (picks.Count == 0)
             {
-                log($"[COPILOT] NO_SELECTION: {output.Model.Label} returned no pick at or above 55%; no ticket saved.");
-                continue;
+                log($"[COPILOT] NO_SELECTION: {spec.Label} returned no eligible future pick at or above 55%; no ticket saved.");
+                return;
             }
 
-            DateTime createdAtUtc = DateTime.UtcNow;
             var ticket = TicketLedger.Create(date, safe: false, picks.Select((item, index) =>
             {
                 var candidate = item.Fixture.Candidates.Single(c =>
@@ -245,20 +264,46 @@ public static class CopilotModelTicketRunner
                     KickoffUtc = item.Fixture.KickoffUtc,
                     Market = candidate.Market,
                     Pick = candidate.Pick,
-                    CalibrationKey = $"COPILOT|{output.Model.Mode}|{candidate.Key}",
+                    CalibrationKey = $"COPILOT|{spec.Mode}|{candidate.Key}",
                     Odds = Convert.ToDecimal(candidate.Odds),
                     BaseOdds = Convert.ToDecimal(candidate.Odds),
-                    Evidence = $"Copilot {output.Model.Label}; raw uncalibrated model confidence={item.Prediction.Confidence:P1}; " +
+                    Evidence = $"Copilot {spec.Label} ({id}); raw uncalibrated model confidence={item.Prediction.Confidence:P1}; " +
                         $"{item.Prediction.Reason}; research={researchItem.Summary}; sources={sources}; " +
                         $"source agreement={candidate.MatchingVotes}/{candidate.TotalVotes}; " +
                         "existing source, league, exact-market, kickoff and confirmed-odds gates passed."
                 };
-            }), createdAtUtc, output.Model.Mode);
+            }), createdAtUtc, spec.Mode);
 
             var saved = await TicketLedger.SaveAsync(db, ticket);
-            log($"[COPILOT] {output.Model.Label} | date={date:yyyy-MM-dd} | picks={saved.Ticket.Selections.Count} | " +
-                $"saved={(saved.Created ? "yes" : "already frozen")} | mode={output.Model.Mode}.");
+            log($"[COPILOT] {spec.Label} | date={date:yyyy-MM-dd} | picks={saved.Ticket.Selections.Count} | " +
+                $"saved={(saved.Created ? "yes" : "already frozen")} | mode={spec.Mode}.");
+        },
+            (item, ex) => log($"[COPILOT] {item.Spec.Label}: prediction failed ({ex.GetType().Name}); other models will continue."));
+        if (failed || predictionFailed)
+            throw new InvalidOperationException("One or more model tickets failed; successful tickets remain saved.");
+    }
+
+    public static async Task<bool> RunIndependentPredictionsAsync<TModel, TPrediction>(
+        IEnumerable<TModel> models, Func<TModel, Task<TPrediction>> predict,
+        Func<TModel, TPrediction, Task> save, Action<TModel, Exception> logFailure)
+    {
+        bool failed = false;
+        foreach (var model in models)
+        {
+            TPrediction prediction;
+            try
+            {
+                prediction = await predict(model);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logFailure(model, ex);
+                failed = true;
+                continue;
+            }
+            await save(model, prediction);
         }
+        return failed;
     }
 
     private static async Task<IReadOnlyList<CopilotTicketFixture>> LoadEligibleFixturesAsync(
@@ -266,7 +311,7 @@ public static class CopilotModelTicketRunner
         CancellationToken cancellationToken)
     {
         var matches = await db.Matches.AsNoTracking().Where(x => x.MatchDate == date)
-            .Include(x => x.PredictionSnapshots).ToListAsync(cancellationToken);
+            .Include(x => x.PredictionSnapshots).Include(x => x.Result).ToListAsync(cancellationToken);
         var fixtures = new List<CopilotTicketFixture>();
         foreach (var match in matches)
         {
@@ -317,7 +362,7 @@ public static class CopilotModelTicketRunner
     }
 
     private static async Task<CopilotResearchPackage> ResearchAsync(
-        CopilotClient client, RpcModel model, IReadOnlyList<CopilotTicketFixture> fixtures,
+        CopilotClient client, string modelId, IReadOnlyList<CopilotTicketFixture> fixtures,
         CancellationToken cancellationToken)
     {
         string prompt = """
@@ -329,7 +374,7 @@ public static class CopilotModelTicketRunner
             Keep summaries factual, brief, and dated/as-of the search. If no useful research is found, say so plainly in the summary.
             """;
         string input = JsonSerializer.Serialize(fixtures);
-        var (response, searchResults) = await SendAsync(client, model.Id,
+        var (response, searchResults) = await SendAsync(client, modelId,
             prompt + "\nFixtures:\n" + input, useWebSearch: true, cancellationToken);
         if (searchResults.Count == 0)
             throw new InvalidDataException("Copilot did not successfully execute web_search; no model tickets were generated.");
@@ -338,7 +383,7 @@ public static class CopilotModelTicketRunner
     }
 
     private static async Task<IReadOnlyList<CopilotModelPrediction>> PredictAsync(
-        CopilotClient client, RpcModel model, IReadOnlyList<CopilotTicketFixture> fixtures,
+        CopilotClient client, string modelId, IReadOnlyList<CopilotTicketFixture> fixtures,
         CopilotResearchPackage research, CancellationToken cancellationToken)
     {
         string prompt = """
@@ -350,7 +395,7 @@ public static class CopilotModelTicketRunner
             Include no more than one prediction per match ID. Provide a brief reason and no additional prose.
             """;
         string input = JsonSerializer.Serialize(new { Fixtures = fixtures, SharedResearch = research });
-        var (response, _) = await SendAsync(client, model.Id,
+        var (response, _) = await SendAsync(client, modelId,
             prompt + "\nEvidence:\n" + input, useWebSearch: false, cancellationToken);
         var candidates = fixtures.ToDictionary(
             fixture => fixture.MatchId,
@@ -422,29 +467,20 @@ public static class CopilotModelTicketRunner
         return false;
     }
 
-    private static IReadOnlyDictionary<string, RpcModel> ResolveModels(
-        IEnumerable<RpcModel> modelCatalog, IReadOnlyList<ModelSpec> required)
+    public static (string? Id, string Status) ResolveModelId(
+        string requiredId, IEnumerable<(string Id, string Name)> catalog)
     {
-        var availableModels = modelCatalog.ToList();
-        var resolved = new Dictionary<string, RpcModel>(StringComparer.Ordinal);
-        var missing = new List<string>();
-        foreach (var spec in required)
+        string normalized = NormalizeModelName(requiredId);
+        var matches = catalog.Where(model => NormalizeModelName(model.Id) == normalized ||
+                                             NormalizeModelName(model.Name) == normalized).ToList();
+        return matches.Count switch
         {
-            var matches = availableModels.Where(spec.Matches).ToList();
-            if (matches.Count == 1)
-                resolved.Add(spec.Mode, matches[0]);
-            else
-                missing.Add($"{spec.Label} ({(matches.Count == 0 ? "not available" : "ambiguous")})");
-        }
-        if (missing.Count > 0)
-        {
-            string available = string.Join(", ", availableModels.Select(model => $"{model.Name} [{model.Id}]"));
-            throw new InvalidOperationException(
-                $"Required Copilot models are not uniquely available: {string.Join(", ", missing)}. " +
-                $"Models reported by GitHub: {available}");
-        }
-        return resolved;
+            1 => (matches[0].Id, "available"),
+            0 => (null, "not available"),
+            _ => (null, "ambiguous catalog entries")
+        };
     }
 
-    private static string ModelText(RpcModel model) => $"{model.Name} {model.Id}";
+    private static string NormalizeModelName(string name) =>
+        new(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 }

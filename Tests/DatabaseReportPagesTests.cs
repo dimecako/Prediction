@@ -76,7 +76,8 @@ public sealed class DatabaseReportPagesTests
     {
         Assert.Contains("fixed-auto", DatabaseReportService.TicketModes);
         Assert.Equal([
-                "1-3p3+", "cp-claude-opus55", "cp-gemini-carbon", "cp-gemini-neon", "cp-gpt6-astra",
+                "1-3p3+", "cp-claude-opus55", "cp-gemini-carbon", "cp-gemini-neon", "cp-gemini4-carbon",
+                "cp-gpt6-astra", "cp-gpt62-astra",
                 "daily", "daily-league", "daily-short", "fixed-auto", "ft-combos"
             ],
             DatabaseReportService.TicketModes.Order().ToArray());

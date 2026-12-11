@@ -39,17 +39,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          artifact="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" \
-            --jq '[.artifacts[] | select(.name | startswith("daily-success-"))] | last | .name // empty')"
-          if [ -z "$artifact" ]; then
-            echo "::error::Successful daily-run did not contain a daily-success artifact."
-            exit 1
-          fi
-          echo "name=$artifact" >> "$GITHUB_OUTPUT"
+        run: python3 Deployment/model_ticket_trigger.py
 
       - name: Download the verified daily-success artifact
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && steps.success-artifact.outputs.run == 'true'
         uses: actions/download-artifact@v4
         with:
           name: ${{ steps.success-artifact.outputs.name }}
@@ -58,6 +51,7 @@ jobs:
           path: .automation/daily-success
 
       - name: Select and validate target date
+        if: github.event_name == 'workflow_dispatch' || steps.success-artifact.outputs.run == 'true'
         id: date
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -79,16 +73,19 @@ jobs:
           echo "target_date=$target_date" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-dotnet@v4
+        if: steps.date.outcome == 'success'
         with:
           dotnet-version: "10.0.x"
 
       - name: Publish Linux CLI
+        if: steps.date.outcome == 'success'
         run: |
           dotnet restore Prediction.csproj -r linux-x64 --verbosity quiet
           dotnet publish Prediction.csproj -c Release -r linux-x64 --no-restore --self-contained false \
             -o .automation/publish --verbosity quiet
 
       - name: Research and save separate model tickets
+        if: steps.date.outcome == 'success'
         env:
           ConnectionStrings__FootballDb: ${{ secrets.FOOTBALL_DB_CONNECTION }}
           COPILOT_GITHUB_TOKEN: ${{ github.token }}

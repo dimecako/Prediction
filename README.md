@@ -121,21 +121,33 @@ daily run has published its `daily-success-{date}` artifact, or manually from
 Render/the Actions tab for a selected date. It uses Copilot SDK with the
 workflow `GITHUB_TOKEN` (`copilot-requests: write`); the repository/organization
 must allow Copilot requests from Actions. Render's `GitHub__Token` also needs
-permission to dispatch workflows. The workflow discovers the GPT-6 Astra,
-Claude Opus 5.5, Gemini Carbon, and Gemini Neon model IDs from the account's
-available catalog and fails explicitly if any are unavailable.
+permission to dispatch workflows. The workflow uses exactly GPT-6.2 Astra,
+Claude Opus 5.5 and Gemini 4 Carbon when they are available to the Actions
+token; it never silently substitutes a different version. Historical model
+modes remain visible in reports. A skipped daily run without a new success
+marker does not start model-ticket generation.
+Deploy application and trigger helper changes to `prediction-api`, and deploy
+the updated `.github/workflows/model-tickets.yml` to `main`; GitHub uses the
+default-branch workflow definition, which checks out `prediction-api`.
+For a local `copilot-model-tickets yyyy-MM-dd` run, set
+`COPILOT_GITHUB_TOKEN` (or `GITHUB_TOKEN`) in the terminal to a personal
+GitHub token with the Copilot Requests account permission. The token must
+belong to an account with Copilot access; never commit it to the repository.
 
-GPT-6 Astra performs one shared web-research pass using only the read-only
-`web_search` tool. Source URLs must appear in successful search results before
+GPT-6.2 Astra performs one shared web-research pass using only the read-only
+`web_search` tool, with another available selected model tried if it fails.
+Source URLs must appear in successful search results before
 the other models receive that same research package. Each model produces its
 own frozen comparison ticket in Neon under a separate `cp-*` mode. These are
 experimental raw model signals, not calibrated probabilities; selection is
 limited to existing source-supported candidates that pass the league, exact
 market, source confidence/coverage, future kickoff, confirmed Maxbet odds
 (minimum 1.60), one-pick-per-match, and 15-pick gates. No halftime or unsupported
-market can enter a model ticket. A failed search, invalid model response, or
-unavailable model saves no new tickets; date/mode tickets already saved are
-reused. Existing daily and active ticket modes are not changed.
+market can enter a model ticket. Shared research must succeed before any
+ticket is generated. Unavailable models and invalid responses are reported as
+failures, while successful models save their tickets independently; date/mode
+tickets already saved are reused. Existing daily and active ticket modes are
+not changed.
 
 The source-league filter logs unrecognized competition labels to help identify
 conflicting source metadata; Feedinco's explicit country/competition location

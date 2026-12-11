@@ -24,8 +24,9 @@ public sealed class DatabaseReportService(FootballDbContext db) : IDatabaseRepor
     public static IReadOnlyList<string> TicketModes { get; } =
     [
         "daily", "daily-league", "daily-short", "1-3p3+", "fixed-auto", "ft-combos",
-        CopilotModelTicketModes.Gpt6Astra, CopilotModelTicketModes.ClaudeOpus55,
-        CopilotModelTicketModes.GeminiCarbon, CopilotModelTicketModes.GeminiNeon
+        CopilotModelTicketModes.Gpt6Astra, CopilotModelTicketModes.Gpt62Astra,
+        CopilotModelTicketModes.ClaudeOpus55, CopilotModelTicketModes.GeminiCarbon,
+        CopilotModelTicketModes.Gemini4Carbon, CopilotModelTicketModes.GeminiNeon
     ];
 
     public async Task<string> PredictionsAsync(DateOnly date, int page, UiLanguage language, CancellationToken ct,

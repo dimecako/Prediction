@@ -7,6 +7,56 @@ namespace Prediction.Tests;
 public sealed class CopilotModelTicketTests
 {
     [Fact]
+    public void ModelResolutionUsesExactVersionRatherThanSimilarModels()
+    {
+        (string Id, string Name)[] catalog =
+        [
+            ("gpt-6-astra", "GPT-6 Astra"),
+            ("gpt-6.2-astra", "GPT-6.2 Astra"),
+            ("gpt-6.2-sol", "GPT-6.2 Sol")
+        ];
+
+        Assert.Equal(("gpt-6.2-astra", "available"),
+            CopilotModelTicketRunner.ResolveModelId("gpt-6.2-astra", catalog));
+        Assert.Equal((null, "not available"),
+            CopilotModelTicketRunner.ResolveModelId("gemini-4-carbon", catalog));
+        Assert.Equal((null, "ambiguous catalog entries"),
+            CopilotModelTicketRunner.ResolveModelId("gpt-6.2-astra",
+                [("gpt-6.2-astra", "GPT-6.2 Astra"), ("another-id", "GPT 6.2 Astra")]));
+    }
+
+    [Fact]
+    public async Task FailedModelDoesNotPreventOtherModelsFromBeingSaved()
+    {
+        var saved = new List<string>();
+        var failures = new List<string>();
+
+        bool failed = await CopilotModelTicketRunner.RunIndependentPredictionsAsync(
+            new[] { "first", "second", "third" },
+            model => model == "second"
+                ? Task.FromException<string>(new InvalidDataException())
+                : Task.FromResult(model),
+            (model, prediction) => { saved.Add(prediction); return Task.CompletedTask; },
+            (model, _) => failures.Add(model));
+
+        Assert.True(failed);
+        Assert.Equal(["first", "third"], saved);
+        Assert.Equal(["second"], failures);
+    }
+
+    [Fact]
+    public async Task DatabaseSaveFailuresAreNotTreatedAsModelFailures()
+    {
+        var failures = new List<string>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CopilotModelTicketRunner.RunIndependentPredictionsAsync(
+                new[] { "model" }, model => Task.FromResult(model),
+                (_, _) => Task.FromException(new InvalidOperationException("save failed")),
+                (model, _) => failures.Add(model)));
+        Assert.Empty(failures);
+    }
+
+    [Fact]
     public void ResearchRequiresSourcesReturnedBySuccessfulWebSearch()
     {
         const string url = "https://club.example/preview";
